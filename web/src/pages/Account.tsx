@@ -4,13 +4,13 @@ import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
 import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select } from "../components/ui";
-import type { Theme } from "../theme";
+import { useThemeChoice, type ThemeChoice } from "../theme";
 
-export function Account({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
+export function Account({ user }: { user: User }) {
   return (
     <>
       <PageHeader title="Account" sub={`Signed in as ${user.email}`} />
-      <Profile user={user} theme={theme} setTheme={setTheme} />
+      <Profile user={user} />
       <CoachesSection />
       <Passkeys />
       <PasswordForm />
@@ -19,7 +19,8 @@ export function Account({ user, theme, setTheme }: { user: User; theme: Theme; s
   );
 }
 
-function Profile({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
+function Profile({ user }: { user: User }) {
+  const [themeChoice, setThemeChoice] = useThemeChoice();
   const setUser = useSetUser();
   const [name, setName] = useState(user.displayName);
   const [error, setError] = useState("");
@@ -44,7 +45,8 @@ function Profile({ user, theme, setTheme }: { user: User; theme: Theme; setTheme
           </Select>
         </Field>
         <Field label="Theme">
-          <Select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+          <Select value={themeChoice} onChange={(e) => setThemeChoice(e.target.value as ThemeChoice)}>
+            <option value="system">Like the system</option>
             <option value="light">Light</option>
             <option value="dark">Dark</option>
           </Select>

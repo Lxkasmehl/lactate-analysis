@@ -1,26 +1,53 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark";
 const KEY = "lactate-theme";
+
+export type ThemeChoice = "system" | Theme;
 
 export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
 
-function initial(): Theme {
+// One small store: the saved choice plus the system setting, which is followed live while the choice is "system".
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+const systemTheme = (): Theme => (media.matches ? "dark" : "light");
+const savedChoice = (): ThemeChoice => {
   const saved = localStorage.getItem(KEY);
-  if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return saved === "light" || saved === "dark" ? saved : "system";
+};
+let choice: ThemeChoice = savedChoice();
+const listeners = new Set<() => void>();
+const resolved = (): Theme => (choice === "system" ? systemTheme() : choice);
+function emit() {
+  applyTheme(resolved());
+  listeners.forEach((l) => l());
+}
+media.addEventListener("change", () => choice === "system" && emit());
+
+export function setThemeChoice(c: ThemeChoice) {
+  choice = c;
+  if (c === "system") localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, c);
+  emit();
 }
 
-
 // Before the first paint, so dark mode doesn't flash white.
-applyTheme(initial());
+applyTheme(resolved());
 
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
+
+/** The theme in use, and a setter for the quick toggle: picking what the system uses anyway means "follow the system" again. */
 export function useTheme(): [Theme, (t: Theme) => void] {
-  const [theme, setTheme] = useState<Theme>(initial);
-  useEffect(() => applyTheme(theme), [theme]);
-  return [theme, (t) => { localStorage.setItem(KEY, t); setTheme(t); }];
+  const theme = useSyncExternalStore(subscribe, resolved);
+  return [theme, (t) => setThemeChoice(t === systemTheme() ? "system" : t)];
+}
+
+export function useThemeChoice(): [ThemeChoice, (c: ThemeChoice) => void] {
+  return [useSyncExternalStore(subscribe, () => choice), setThemeChoice];
 }
 
 /** Current values of the role colors, for Plotly (which can't read CSS variables). */

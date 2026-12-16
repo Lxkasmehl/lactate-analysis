@@ -48,4 +48,23 @@ describe("plan", () => {
     const rows = plan(planner({ accumulated_work: 3 }), null, { ...opts, workout: "4x5min/60s" });
     expect(rows[3].pace.med).toBeGreaterThan(rows[0].pace.med);
   });
+  it("expects the target lactate when running the median pace evenly", () => {
+    const rows = plan(planner(), null, opts);
+    for (const r of rows) {
+      expect(r.planned).toBeCloseTo(r.pace.med, 6);
+      expect(r.lactate.med).toBeCloseTo(2, 6);
+    }
+  });
+  it("builds from the slow edge to the target", () => {
+    const uncertain = { ...planner(), fitness_now: [195, 198, 200, 202, 205] , steepness: [0.06, 0.06, 0.06, 0.06, 0.06],
+      baseline: [1, 1, 1, 1, 1], drift_vs_level: [0, 0, 0, 0, 0], cost: Array(5).fill(keys.map(() => 0)),
+      shoe_effects: Array(5).fill([-2]) };
+    const rows = plan(uncertain, null, { ...opts, workout: "3x10min/60s", pacing: "build" });
+    expect(rows[0].planned).toBeCloseTo(rows[0].pace.hi, 6);
+    expect(rows[0].planned).toBeGreaterThan(rows[1].planned);
+    expect(rows[1].planned).toBeGreaterThan(rows[2].planned);
+    expect(rows[2].planned).toBeCloseTo(rows[2].pace.med, 6);
+    expect(rows[0].lactate.med).toBeLessThan(2);
+    expect(rows[2].lactate.med).toBeCloseTo(2, 6);
+  });
 });

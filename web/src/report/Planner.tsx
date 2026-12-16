@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { kmh, mmss, mph, pace, paceAlt, perUnit, unit } from "../format";
-import { ENVIRONMENTS, outdoorEquivalentIncline, plan, type Environment, type PlanOptions, type PlanRow } from "../planner";
+import { ENVIRONMENTS, outdoorEquivalentIncline, plan, type Environment, type Pacing, type PlanOptions, type PlanRow } from "../planner";
 import type { Summary } from "../types";
 import { Check, Explain, Field, Input, Muted, Panel, Select, Stat, TableWrap } from "../components/ui";
 
@@ -13,7 +13,7 @@ export function PlannerView({ s }: { s: Summary }) {
   const P = s.fitness.planner;
   const HR = s.heart_rate?.planner ?? null;
   const [form, setForm] = useState({ workout: "3x10min/60s", lactate: "2.0", env: "Track" as Environment, incline: "1",
-    temperature: "15", humidity: "", jogRest: false, secondSession: false, shoe: "" });
+    temperature: "15", humidity: "", jogRest: false, secondSession: false, shoe: "", pacing: "build" as Pacing });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const treadmill = form.env === "Treadmill";
   const indoor = treadmill || form.env === "Indoor track";
@@ -22,7 +22,7 @@ export function PlannerView({ s }: { s: Summary }) {
     const opts: PlanOptions = {
       workout: form.workout, lactate: num(form.lactate) ?? 2, env: form.env, incline: num(form.incline) ?? 0,
       temperature: num(form.temperature) ?? P.standard.temperature_c, humidity: num(form.humidity),
-      jogRest: form.jogRest, secondSession: form.secondSession, shoe: form.shoe,
+      jogRest: form.jogRest, secondSession: form.secondSession, shoe: form.shoe, pacing: form.pacing,
     };
     if (opts.lactate <= Math.max(...P.baseline) + 0.1 || opts.lactate > 6) return { error: "Pick a target lactate between about 1.2 and 6 mmol/L." };
     try {
@@ -45,6 +45,14 @@ export function PlannerView({ s }: { s: Summary }) {
                 className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${form.workout === w ? "border-accent text-accent" : "border-line text-ink-3 hover:text-ink"}`}>{w}</button>
             ))}
           </div>
+          <Field label="Pacing" className="col-span-2">
+            <div className="flex gap-1">
+              {([["build", "Build up"], ["even", "Even lactate"]] as const).map(([v, l]) => (
+                <button key={v} type="button" onClick={() => set("pacing", v)}
+                  className={`flex-1 rounded-md border py-1.5 text-[13px] ${form.pacing === v ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover"}`}>{l}</button>
+              ))}
+            </div>
+          </Field>
           <Field label="Target lactate (mmol/L)" className="col-span-2">
             <div className="flex gap-1">
               {["1.5", "2.0", "2.5", "3.0"].map((v) => (
@@ -97,6 +105,11 @@ export function PlannerView({ s }: { s: Summary }) {
             it tends to hold or fall. Formats: <code>3x10min/60s</code>, <code>5x1000m/60s</code>,{" "}
             <code>4x1600m/60s + 4x400m/30s</code>, <code>2x3km/90s</code>, <code>6x1mi/1min</code>.
           </p>
+          <p>
+            "Build up" starts the first rep at the slow edge of the range (about 90% sure to stay under the target, whatever
+            the day's form) and speeds up evenly so the last rep reaches the target. "Even lactate" aims every rep at the target.
+            "Lactate" is what the model expects after each rep at that pace.
+          </p>
           <p>The ranges are 80% certainty: on a normal day you land inside them; sleep, fatigue and the day's form move you around within them.</p>
         </Explain>
       </div>
@@ -107,7 +120,7 @@ export function PlannerView({ s }: { s: Summary }) {
 const EXAMPLES = ["3x10min/60s", "5x1000m/60s", "4x1600m/60s + 4x400m/30s", "2x3km/90s"];
 
 function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow[]; treadmill: boolean; incline: number; outdoorIncline: number | null }) {
-  const avg = rows.reduce((a, r) => a + r.pace.med, 0) / rows.length;
+  const avg = rows.reduce((a, r) => a + r.planned, 0) / rows.length;
   const hrs = rows[0].hr ? rows.map((r) => r.hr!.med) : null;
   const repLabel = (r: PlanRow) =>
     r.rep.timeS != null ? `${mmss(r.rep.timeS)} min` : r.rep.distM! >= 1000 ? `${(r.rep.distM! / 1000).toFixed(2).replace(/\.?0+$/, "")} km` : `${Math.round(r.rep.distM!)} m`;
@@ -126,7 +139,7 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
         <table className="data">
           <thead>
             <tr>
-              <th>#</th><th>Rep / rest</th><th className="num">Pace (80% range)</th><th className="num">{unit() === "km" ? "per mile" : "per km"}</th>
+              <th>#</th><th>Rep / rest</th><th className="num">Pace</th><th className="num">Lactate (80%)</th><th className="num">{unit() === "km" ? "per mile" : "per km"}</th>
               {treadmill && <th className="num">Treadmill speed</th>}
               <th className="num">{timed ? "Distance" : "Rep time"}</th>
               {hrs && <th className="num">HR (80% range)</th>}
@@ -137,10 +150,11 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>{repLabel(r)} <Muted>/ {Math.round(r.rep.rest)} s</Muted></td>
-                <td className="num"><span className="font-medium">{pace(r.pace.med)}</span><br /><Muted>{mmss(perUnit(r.pace.lo))}–{mmss(perUnit(r.pace.hi))}</Muted></td>
-                <td className="num">{paceAlt(r.pace.med)}</td>
-                {treadmill && <td className="num">{kmh(r.pace.med)} km/h<br /><Muted>{mph(r.pace.med)} mph</Muted></td>}
-                <td className="num">{r.rep.timeS != null ? `${((r.rep.timeS / r.pace.med) * 1000).toFixed(0)} m` : mmss(r.time)}</td>
+                <td className="num"><span className="font-medium">{pace(r.planned)}</span><br /><Muted>target {mmss(perUnit(r.pace.lo))}–{mmss(perUnit(r.pace.hi))}</Muted></td>
+                <td className="num">{r.lactate.med.toFixed(1)}<br /><Muted>{r.lactate.lo.toFixed(1)}–{r.lactate.hi.toFixed(1)}</Muted></td>
+                <td className="num">{paceAlt(r.planned)}</td>
+                {treadmill && <td className="num">{kmh(r.planned)} km/h<br /><Muted>{mph(r.planned)} mph</Muted></td>}
+                <td className="num">{r.rep.timeS != null ? `${((r.rep.timeS / r.planned) * 1000).toFixed(0)} m` : mmss(r.time)}</td>
                 {r.hr && <td className="num">{Math.round(r.hr.med)} bpm<br /><Muted>{Math.round(r.hr.lo)}–{Math.round(r.hr.hi)}</Muted></td>}
               </tr>
             ))}

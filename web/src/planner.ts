@@ -40,9 +40,22 @@ export const ENVIRONMENTS: Environment[] = ["Track", "Indoor track", "Treadmill"
 export interface PlanOptions {
   workout: string; lactate: number; env: Environment; incline: number; temperature: number;
   humidity: number | null; jogRest: boolean; secondSession: boolean; shoe: string;
+  /** "even": every rep aims at the target. "build": the first rep starts safely below it, the last one reaches it. */
+  pacing?: Pacing;
 }
+export type Pacing = "even" | "build";
 export interface Range { med: number; lo: number; hi: number }
-export interface PlanRow { rep: PlannedRep; pace: Range; time: number; hr: Range | null }
+export interface PlanRow {
+  rep: PlannedRep;
+  /** Pace that gives the target lactate at this rep (80% range). */
+  pace: Range;
+  /** The pace to run: the median of `pace` when even, a build from its slow edge when building. */
+  planned: number;
+  /** Lactate expected after this rep at the planned pace (80% range over the model's uncertainty). */
+  lactate: Range;
+  time: number;
+  hr: Range | null;
+}
 
 const range = (values: number[]): Range => ({ med: quantile(values, 0.5), lo: quantile(values, 0.1), hi: quantile(values, 0.9) });
 
@@ -51,6 +64,7 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
   const K = Object.fromEntries(P.factor_keys.map((k, i) => [k, i])) as Record<string, number>;
   const ST = P.standard;
   const perRep = reps.map(() => ({ pace: [] as number[], hr: [] as number[], time: [] as number[] }));
+  const curve: { b: number; steep: number }[] = [];
   const indoor = opts.env === "Treadmill" || opts.env === "Indoor track";
   const treadmill = opts.env === "Treadmill";
   const shoeIdx = opts.shoe === "" ? -1 : P.shoe_names.indexOf(opts.shoe);
@@ -59,6 +73,7 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
   for (let d = 0; d < P.steepness.length; d++) {
     const c = P.cost[d];
     const b = P.baseline[d];
+    curve.push({ b, steep: P.steepness[d] });
     const level = Math.log((opts.lactate - b) / (P.reference_lactate - b));
     const base = P.fitness_now[d] - level / P.steepness[d];
     // Lactate over a session at constant pace, per 10 min of reps: the average at
@@ -108,9 +123,24 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
       }
     });
   }
-  return reps.map((rep, j) => ({
-    rep, pace: range(perRep[j].pace), time: quantile(perRep[j].time, 0.5), hr: HR ? range(perRep[j].hr) : null,
-  }));
+  const paces = perRep.map((r) => range(r.pace));
+  const n = reps.length;
+  return reps.map((rep, j) => {
+    const p = paces[j];
+    // Build: the first rep at the slow edge (about 90% sure to stay under the target), then evenly to the median.
+    const f = opts.pacing === "build" && n > 1 ? 1 - j / (n - 1) : 0;
+    const planned = p.med + f * (p.hi - p.med);
+    // In each draw the target is hit at that draw's pace; a slower pace lowers lactate along that draw's curve.
+    const perDraw = perRep[j].pace.map((even, d) => {
+      const { b, steep } = curve[d];
+      return b + (opts.lactate - b) * Math.exp(steep * (even - planned));
+    });
+    const time = rep.timeS ?? ((rep.distM as number) * planned) / 1000;
+    // Heart rate follows the lactate actually expected, so a slower first rep also gets a lower guide.
+    const hr = HR && (f === 0 ? range(perRep[j].hr) : range(perRep[j].hr.map((h, d) =>
+      h + HR.bpm_per_log_lactate[d % HR.hr_at_2_now.length] * Math.log(perDraw[d] / opts.lactate))));
+    return { rep, pace: p, planned, lactate: range(perDraw), time, hr };
+  });
 }
 
 /** Treadmill incline that offsets the indoor + treadmill effect, by the athlete's own data. */

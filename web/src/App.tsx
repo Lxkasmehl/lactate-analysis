@@ -59,7 +59,7 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
         <Route path="/coaching" element={<div className="page-enter"><Coaching /></div>} />
         <Route path="/athletes/:id/*" element={<CoachedArea athletes={athletes} />} />
         <Route path="/coach-invite" element={<AcceptInvite token={invite ?? undefined} />} />
-        <Route path="/account" element={<div className="page-enter"><Account user={user} theme={theme} setTheme={setTheme} /></div>} />
+        <Route path="/account" element={<div className="page-enter"><Account user={user} /></div>} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/imprint" element={<Imprint />} />
         <Route path="/verify" element={<Navigate to="/" replace />} />
