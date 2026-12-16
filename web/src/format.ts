@@ -34,3 +34,23 @@ export function quantile(values: number[], q: number): number {
 }
 
 export const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+/** "3:27" → 207, "1:02:03" → 3723, "77.5" → 77.5 (seconds); null if unreadable. */
+export function parseTime(text: string): number | null {
+  const t = text.trim().replace(",", ".");
+  if (!t) return null;
+  const parts = t.split(":");
+  if (parts.length > 3 || parts.some((p) => p === "" || isNaN(Number(p)))) return null;
+  const v = parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+  return v > 0 ? v : null;
+}
+
+/** 207 → "3:27", 77.5 → "1:17.5" */
+export function formatTime(seconds: number | null | undefined): string {
+  if (seconds == null) return "";
+  const whole = Math.floor(seconds);
+  const frac = Math.round((seconds - whole) * 10);
+  const h = Math.floor(whole / 3600), m = Math.floor((whole % 3600) / 60), s = whole % 60;
+  const ss = String(s).padStart(2, "0") + (frac ? `.${frac}` : "");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}

@@ -76,3 +76,37 @@ def test_active_coach(make_user, client_for, link):
     ids = [a["id"] for a in coach_client.get("/api/athletes").json()["athletes"]]
     assert ids == [coach.id, athlete.id]
     assert coach_client.delete(f"/api/athletes/{athlete.id}/sessions/{sid}").status_code == 403
+
+
+def test_internal_workouts(make_user, settings, db):
+    import hashlib
+
+    from fastapi.testclient import TestClient
+
+    from lactate_api.app import create_app
+    from lactate_api.settings import Settings
+
+    user = make_user("a@example.com")
+    token = "service-token"
+    s = Settings(database_url=settings.database_url, domain="localhost", secure_cookies=False,
+                 internal_token_hash=hashlib.sha256(token.encode()).hexdigest())
+    client = TestClient(create_app(s))
+    body = {"athlete_email": "A@example.com", "session": session_body(strava_activity_id="999")}
+    assert client.post("/internal/workouts", json=body).status_code == 404
+    assert client.post("/internal/workouts", json=body, headers={"Authorization": "Bearer wrong"}).status_code == 404
+    auth = {"Authorization": f"Bearer {token}"}
+    r = client.post("/internal/workouts", json=body, headers=auth)
+    assert r.status_code == 200 and r.json()["created"] is True and r.json()["session"]["source"] == "bot"
+    # corrected version of the same activity replaces it, even on another date
+    body["session"] = session_body(date="2026-12-02", strava_activity_id="999", after_rep=2)
+    r = client.post("/internal/workouts", json=body, headers=auth)
+    assert r.json()["created"] is False and r.json()["session"]["date"] == "2026-12-02"
+    sessions = TestClient(create_app(settings))
+    sessions.post("/api/auth/login", json={"email": user.email, "password": "correct horse battery"})
+    assert len(sessions.get(f"/api/athletes/{user.id}/sessions").json()["sessions"]) == 1
+    body["athlete_email"] = "nobody@example.com"
+    assert client.post("/internal/workouts", json=body, headers=auth).status_code == 404
+
+
+def test_internal_disabled_without_hash(client_for):
+    assert client_for().post("/internal/workouts", json={}, headers={"Authorization": "Bearer x"}).status_code == 404

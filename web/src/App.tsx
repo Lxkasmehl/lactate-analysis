@@ -6,6 +6,8 @@ import { Spinner } from "./components/ui";
 import { Account, Consent } from "./pages/Account";
 import { Analysis } from "./pages/Analysis";
 import { Login } from "./pages/Login";
+import { SessionEdit } from "./pages/SessionEdit";
+import { Sessions } from "./pages/Sessions";
 import type { Theme } from "./theme";
 
 export function App({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
@@ -29,19 +31,22 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
   return (
     <>
       <header className="sticky top-0 z-20 border-b border-line bg-card/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
-          <span className="mr-3 font-semibold tracking-tight">Lactate</span>
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-1 px-2 sm:gap-2 sm:px-4">
+          <span className="mr-1 hidden font-semibold tracking-tight sm:mr-3 sm:inline">Lactate</span>
           <NavLink to="/" end className={link}>Analysis</NavLink>
+          <NavLink to="/sessions" className={link}>Sessions</NavLink>
           {others.map((a) => <NavLink key={a.id} to={`/athletes/${a.id}`} className={link}>{a.displayName}</NavLink>)}
           <span className="flex-1" />
           <NavLink to="/account" className={link}>Account</NavLink>
-          <button onClick={logout} className="rounded-md px-2.5 py-1 text-sm text-ink-2 hover:text-ink">Sign out</button>
+          <button onClick={logout} className="whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-ink-2 hover:text-ink">Sign out</button>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 pt-6 pb-20">
         {!user.healthDataConsent && <Consent user={user} />}
         <Routes>
           <Route path="/" element={<Analysis athleteId={user.id} canEdit={user.healthDataConsent} />} />
+          <Route path="/sessions" element={<Sessions athleteId={user.id} canEdit={user.healthDataConsent} />} />
+          <Route path="/sessions/:id" element={<SessionEdit athleteId={user.id} />} />
           <Route path="/athletes/:id" element={<AthleteRoute />} />
           <Route path="/account" element={<Account user={user} theme={theme} setTheme={setTheme} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
