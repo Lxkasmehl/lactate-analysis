@@ -271,6 +271,21 @@
       your data (50% would mean no information). Single sessions still vary around these values; the planner uses them
       for later reps at your target lactate.
     </p>
+    {% set co = summary.fitness.carryover %}
+    <p class="note">
+      <strong>The reps before a measurement.</strong> Blood lactate lags behind what the muscles produce by a few
+      minutes, so a reading after a short rep still largely reflects the reps before it. The model mixes the measured
+      rep's pace with the average pace of the reps before it; the earlier reps' share is
+      {% for ex in co.examples %}{{ ex.earlier_reps_pct.median | round | int }}% after a {{ ex.label }} rep{% if not loop.last %}, {% endif %}{% endfor %}
+      (time constant {{ co.tau_min.median }} min, 95%: {{ co.tau_min.lo95 }}–{{ co.tau_min.hi95 }};
+      {% if co.learned_from_data %}learned from your data{% else %}still mostly the physiology prior of {{ co.prior_tau_min }} min{% endif %}).
+      With even pacing this changes nothing; it matters when you sped up or slowed down before a measurement.
+      Of {{ co.n_later_reps }} measurements after the first rep, the pace of the earlier reps comes from the sheet for
+      {{ co.n_from_sheet }}, is estimated from the earlier measured reps of the same session for {{ co.n_from_earlier_tests }}
+      and is unknown for {{ co.n_unknown }}.
+      {% if co.n_uneven %}{{ co.n_uneven }} measurements followed reps more than {{ co.uneven_threshold_s | round | int }} s/km apart
+      (fastest vs. slowest earlier rep).{% endif %}
+    </p>
     <p class="note">
       <strong>How sure is this?</strong> Because you steer pace by lactate, each workout type is run at almost the same
       pace, so your data alone can't fully tell "steep curve, short reps much easier" apart from "flat curve, short reps

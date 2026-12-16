@@ -54,3 +54,15 @@ def test_workbook_without_cycles_tab_returns_none(raw_excel_path):
     from lactate_analysis import cycles
 
     assert cycles.load_from_workbook(raw_excel_path) is None
+
+
+def test_parse_sheet_pace_formats():
+    import datetime as dt
+
+    from lactate_analysis.ingest import _parse_sheet_pace
+
+    assert _parse_sheet_pace(dt.time(3, 27)) == 207
+    assert _parse_sheet_pace(207 / 1440) == pytest.approx(207)
+    assert _parse_sheet_pace("3:27") == 207
+    assert _parse_sheet_pace("03:27:00") == 207
+    assert _parse_sheet_pace(None) is None

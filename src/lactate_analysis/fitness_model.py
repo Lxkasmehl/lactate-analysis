@@ -78,6 +78,10 @@ LEARNED_FROM_DATA_SD_RATIO = 0.7
 # Posterior draws exported for the in-browser workout planner (thinned to
 # keep the report small; enough for stable medians and 80% ranges).
 PLANNER_DRAWS = 400
+# Time constant (min) with which the reps before a measurement fade out of the
+# reading: blood lactate lags muscle production by a few minutes.
+CARRYOVER_TAU_PRIOR_MIN = 2.5
+CARRYOVER_TAU_PRIOR_LOG_SD = 0.5
 
 # Typical workout structures for the "target paces" table: (label, rep
 # distance m, rep duration s at threshold pace, rest s). Durations are
@@ -259,6 +263,10 @@ def prepare_model_frame(df: pd.DataFrame) -> pd.DataFrame:
     for col in ("humidity_pct", "shoes", "incline_pct", "rest_duration_s", "rest_type", "temperature_c"):
         if col not in model_df.columns:
             model_df[col] = np.nan
+    if "prev_pace_s_per_km" not in model_df.columns:
+        model_df["prev_pace_s_per_km"] = model_df["pace_s_per_km"]
+        model_df["prev_pace_source"] = "none"
+    model_df["prev_pace_s_per_km"] = model_df["prev_pace_s_per_km"].fillna(model_df["pace_s_per_km"])
     week_start = model_df["date"].dt.to_period("W-SUN").dt.start_time
     model_df["week_start"] = week_start
     model_df["week_idx"] = ((week_start - week_start.min()).dt.days // 7).astype(int)
@@ -272,6 +280,9 @@ def build_model(model_df: pd.DataFrame, design: pd.DataFrame, shoes: pd.DataFram
     prior_sds = np.array([f.prior_sd for f in FACTORS])
 
     pace = model_df["pace_s_per_km"].to_numpy(float)
+    pace_now = pace
+    prev_pace = model_df["prev_pace_s_per_km"].to_numpy(float)
+    rep_time_min = model_df["rep_time_s"].to_numpy(float) / 60.0
     lactate = model_df["lactate_mmol"].to_numpy(float)
     start_guess = float(np.median(pace[(lactate > 1.5) & (lactate < 2.5)])) if ((lactate > 1.5) & (lactate < 2.5)).any() else float(np.median(pace))
 
@@ -301,6 +312,16 @@ def build_model(model_df: pd.DataFrame, design: pd.DataFrame, shoes: pd.DataFram
         form_sd = pm.HalfNormal("form_sd", sigma=0.3)
         form_raw = pm.Normal("form_raw", 0.0, 1.0, dims="session")
         form = pm.Deterministic("form", form_raw * form_sd, dims="session")
+
+        # Lactate after a rep also carries the reps before it: blood lactate
+        # follows production with a lag of minutes, so after a 400 m rep much
+        # of the reading still comes from the earlier reps, after 10 minutes
+        # almost none. The earlier reps' share is exp(-rep time / tau), tau
+        # learned with a prior of a few minutes. At even pacing this changes
+        # nothing; it matters when the pace changed before a measurement.
+        log_tau = pm.Normal("log_carryover_tau_min", mu=np.log(CARRYOVER_TAU_PRIOR_MIN), sigma=CARRYOVER_TAU_PRIOR_LOG_SD)
+        carryover = pm.math.exp(-rep_time_min / pm.math.exp(log_tau))
+        pace = pace_now + carryover * (prev_pace - pace_now)
 
         effective_pace = pace - pm.math.dot(design.to_numpy(float), cost)
         if shoes.shape[1]:
@@ -370,7 +391,7 @@ def fit(df: pd.DataFrame, draws: int = 1000, tune: int = 1000, chains: int = 4, 
             cores=1,
         )
     max_rhat = float(
-        az.rhat(idata, var_names=["cost", "steepness", "baseline", "fitness", "form_sd", "drift_sd", "drift_vs_level", "noise_sd"]
+        az.rhat(idata, var_names=["cost", "steepness", "baseline", "fitness", "form_sd", "drift_sd", "drift_vs_level", "noise_sd", "log_carryover_tau_min"]
                + (["shoe_effect"] if shoes.shape[1] else []))
         .to_dataset()
         .to_array()
@@ -424,6 +445,36 @@ def held_pace_changes(model_df: pd.DataFrame) -> dict:
             change = np.log(lactate[i] / lactate[i - 1])
             counts["down" if change < -0.03 else "up" if change > 0.03 else "same"] += 1
     return {**counts, "n": sum(counts.values()), "tolerance_s_per_km": HELD_PACE_TOLERANCE_S}
+
+
+CARRYOVER_EXAMPLES = [("400 m", 75.0), ("1000 m", 190.0), ("1 mile", 320.0), ("10 min", 600.0)]
+UNEVEN_PACING_S = 8.0
+
+
+def _carryover(fit_result: FitnessFit) -> dict:
+    """How much of a reading still reflects the reps before it, and how well
+    the pace of those reps is known."""
+    tau = np.exp(_draws(fit_result, "log_carryover_tau_min"))
+    model_df = fit_result.model_df
+    source = model_df.get("prev_pace_source", pd.Series("none", index=model_df.index))
+    later = model_df["rep_number"].astype(float) > 1
+    spread = (model_df.get("prev_slowest_pace_s", pd.Series(np.nan, index=model_df.index))
+              - model_df.get("prev_fastest_pace_s", pd.Series(np.nan, index=model_df.index)))
+    return {
+        "tau_min": _rounded(tau, 2),
+        "learned_from_data": float(np.log(tau).std()) <= LEARNED_FROM_DATA_SD_RATIO * CARRYOVER_TAU_PRIOR_LOG_SD,
+        "prior_tau_min": CARRYOVER_TAU_PRIOR_MIN,
+        "examples": [
+            {"label": label, "earlier_reps_pct": _rounded(100 * np.exp(-seconds / 60.0 / tau), 0)}
+            for label, seconds in CARRYOVER_EXAMPLES
+        ],
+        "n_later_reps": int(later.sum()),
+        "n_from_sheet": int((later & source.eq("sheet")).sum()),
+        "n_from_earlier_tests": int((later & source.eq("earlier tests")).sum()),
+        "n_unknown": int((later & source.eq("none")).sum()),
+        "n_uneven": int((spread > UNEVEN_PACING_S).sum()),
+        "uneven_threshold_s": UNEVEN_PACING_S,
+    }
 
 
 WITHIN_SESSION_LEVELS = [1.5, 2.0, 3.0]
@@ -530,7 +581,11 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
     # carry no pace information, so they're clipped just above it.
     pace = model_df["pace_s_per_km"].to_numpy(float)
     lactate = model_df["lactate_mmol"].to_numpy(float)
-    effective = pace[None, :] - cost @ design.to_numpy(float).T
+    tau = np.exp(_draws(fit_result, "log_carryover_tau_min"))
+    carry = np.exp(-model_df["rep_time_s"].to_numpy(float)[None, :] / 60.0 / tau[:, None])
+    prev_pace = model_df["prev_pace_s_per_km"].to_numpy(float)
+    blended = pace[None, :] + carry * (prev_pace - pace)[None, :]
+    effective = blended - cost @ design.to_numpy(float).T
     shoes = fit_result.shoes
     if shoes.shape[1]:
         shoe_effect = _draws(fit_result, "shoe_effect")
@@ -650,6 +705,7 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
         },
         "day_to_day_form_sd_s_per_km": round(float(np.median(_draws(fit_result, "form_sd") / steepness)), 1),
         "within_session": _within_session(fit_result, steepness, baseline, cost),
+        "carryover": _carryover(fit_result),
         "planner": _planner_export(fit_result, fitness[:, last_week], steepness, baseline, cost),
         "diagnostics": {
             "n_reps": int(len(model_df)),

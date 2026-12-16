@@ -21,6 +21,12 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     "incline_pct": ["incline", "steigung"],
     "lactate_mmol": ["lactate", "laktat", "lac"],
     "workout_type": ["workout type", "workout"],
+    # Pace statistics of all reps before the measured one (sheet format h:mm
+    # standing for m:ss per km), and the activity the row belongs to.
+    "prev_avg_pace_s": ["prev avg pace"],
+    "prev_fastest_pace_s": ["prev fastest pace"],
+    "prev_slowest_pace_s": ["prev slowest pace"],
+    "strava_id": ["strava id"],
 }
 
 # Default cycle_label assigned to rows that fall outside every range defined

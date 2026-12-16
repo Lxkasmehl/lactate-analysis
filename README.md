@@ -30,6 +30,13 @@ effective_pace = pace - Σ cost_k * condition_k
   alone can't separate curve steepness from the rep-length effect (leave-one-out fit is
   identical either way). `c` therefore has a fairly tight literature prior (2 → 3 mmol/L
   ≈ 8-12 s/km).
+- **Earlier reps**: lactate after a rep also reflects the reps before it (blood lactate
+  lags production by minutes). The model mixes the rep's pace with the average pace of
+  the reps before it (sheet column `Prev Avg Pace`; if empty, the mean of the earlier
+  measured reps of the session), weighted `exp(-rep time / tau)`, tau learned with a
+  prior of 2.5 min. Even pacing is unaffected. `Prev Fastest/Slowest Pace` are read and
+  reported (uneven pacing), but not modelled: the extra lactate from an uneven mix at
+  these spreads is well under 1 s/km.
 - **`cost_k`**: each condition as a pace cost in s/km (treadmill, road, offroad,
   incline, heat, work already done in the session, rep duration, rest, jog rest, second session of the
   day). Each has a **literature-based prior**, so sparse factors still get a sensible,

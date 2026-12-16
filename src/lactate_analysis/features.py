@@ -46,11 +46,35 @@ def _had_earlier_session_today(df: pd.DataFrame) -> pd.Series:
     return period_rank > min_rank_today
 
 
+def _previous_pace(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Average pace of the reps before each measured rep, and where it came
+    from: "sheet" (Prev Avg Pace column), "earlier tests" (mean pace of the
+    measured reps before it in the same session, when the column is empty)
+    or "none" (first rep, or nothing known: the rep's own pace is used, i.e.
+    no correction)."""
+    prev = pd.Series(np.nan, index=df.index)
+    source = pd.Series("none", index=df.index)
+    logged = df["prev_avg_pace_s"] if "prev_avg_pace_s" in df.columns else pd.Series(np.nan, index=df.index)
+    for _, group in df.groupby("session_id"):
+        paces = group["pace_s_per_km"].to_numpy(float)
+        reps = group["rep_number"].to_numpy(float)
+        for i, idx in enumerate(group.index):
+            if reps[i] <= 1:
+                continue
+            if pd.notna(logged.loc[idx]):
+                prev.loc[idx], source.loc[idx] = float(logged.loc[idx]), "sheet"
+            elif i > 0 and not np.isnan(paces[:i]).all():
+                prev.loc[idx], source.loc[idx] = float(np.nanmean(paces[:i])), "earlier tests"
+    return prev.fillna(df["pace_s_per_km"]), source
+
+
 def build_feature_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(["session_id", "rep_number"], kind="stable").copy()
 
     df["pace_s_per_km"] = df["rep_time_s"] / (df["rep_distance_m"] / 1000.0)
     df["pace_min_per_mi"] = df["pace_s_per_km"] * MILE_TO_KM / 60.0
+
+    df["prev_pace_s_per_km"], df["prev_pace_source"] = _previous_pace(df)
 
     grouped = df.groupby("session_id")
     df["cum_distance_m"] = grouped["rep_distance_m"].cumsum()

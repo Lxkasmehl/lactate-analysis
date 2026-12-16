@@ -11,6 +11,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .config import COLUMN_ALIASES
@@ -150,6 +151,32 @@ def resolve_source(source: str | Path) -> Path:
     return target
 
 
+PREV_PACE_COLUMNS = ["prev_avg_pace_s", "prev_fastest_pace_s", "prev_slowest_pace_s"]
+
+
+def _parse_sheet_pace(value: object) -> float | None:
+    """Pace per km as the sheet stores it: typed like a clock time, so 3:27
+    (min:s per km) is saved as 3 h 27 min. Returns seconds per km."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    if isinstance(value, dt.time):
+        return value.hour * 60 + value.minute + value.second / 60
+    if isinstance(value, dt.datetime):
+        return value.hour * 60 + value.minute + value.second / 60
+    if isinstance(value, dt.timedelta):
+        return value.total_seconds() / 60
+    if isinstance(value, (int, float)):
+        # a day fraction (h:mm cell) or already seconds per km
+        return float(value) * 1440 if value < 1 else float(value)
+    text = str(value).strip()
+    match = re.match(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$", text)
+    if not match:
+        return None
+    if match.group(3) is not None:  # "03:27:00" -> h:mm:ss standing for m:ss
+        return int(match.group(1)) * 60 + int(match.group(2)) + int(match.group(3)) / 60
+    return int(match.group(1)) * 60 + int(match.group(2))
+
+
 def load(path: str | Path) -> pd.DataFrame:
     """Load and normalize the source (Excel path or Google Sheets link) into the canonical schema."""
     path = resolve_source(path)
@@ -192,6 +219,9 @@ def load(path: str | Path) -> pd.DataFrame:
         df["rest_duration_s"] = df["rest_duration_s"].apply(_parse_time_to_seconds)
     else:
         df["rest_duration_s"] = pd.NA
+
+    for col in PREV_PACE_COLUMNS:
+        df[col] = df[col].apply(_parse_sheet_pace).astype(float) if col in df.columns else np.nan
 
     for col in NUMERIC_COLUMNS:
         if col in df.columns:

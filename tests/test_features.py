@@ -22,3 +22,22 @@ def test_build_feature_frame(raw_excel_path, cycles_yaml_path):
     assert first_session["pace_deviation_pct"].iloc[-1] <= 0
 
     assert (out["cycle_label"] != "Unlabeled").all()
+
+
+def test_previous_pace_prefers_sheet_then_earlier_tests():
+    import numpy as np
+    import pandas as pd
+
+    from lactate_analysis.features import _previous_pace
+
+    df = pd.DataFrame(
+        {
+            "session_id": ["a", "a", "a", "b", "b"],
+            "rep_number": [1, 3, 6, 2, 4],
+            "pace_s_per_km": [200.0, 198.0, 196.0, 190.0, 186.0],
+            "prev_avg_pace_s": [np.nan, np.nan, 195.0, np.nan, np.nan],
+        }
+    )
+    prev, source = _previous_pace(df)
+    assert list(source) == ["none", "earlier tests", "sheet", "none", "earlier tests"]
+    assert list(prev) == [200.0, 200.0, 195.0, 190.0, 190.0]
