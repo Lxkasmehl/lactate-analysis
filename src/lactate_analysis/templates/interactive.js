@@ -69,7 +69,11 @@
     for (let d = 0; d < nDraws; d++) {
       const c = P.cost[d];
       const b = P.baseline[d];
-      const base = P.fitness_now[d] - Math.log((opts.lactate - b) / (P.reference_lactate - b)) / P.steepness[d];
+      const level = Math.log((opts.lactate - b) / (P.reference_lactate - b));
+      const base = P.fitness_now[d] - level / P.steepness[d];
+      // Lactate over the session at constant pace, per 10 min of reps: the
+      // average at 2.0 mmol/L plus how it changes with the target level.
+      const driftPer10 = c[K.accumulated_work] + (P.drift_vs_level[d] * level) / P.steepness[d];
       const shoe = shoeIdx >= 0 ? P.shoe_effects[d][shoeIdx] : 0;
       const fixed =
         c[K.indoor] * (indoor ? 1 : 0) +
@@ -95,7 +99,7 @@
             base + fixed +
             c[K.rep_duration] * Math.log2(t / ST.rep_time_s) +
             c[K.rest_fraction] * (restFrac - ST.rest_fraction) * 10 +
-            c[K.accumulated_work] * (accumulated - ST.accumulated_work_min) / 10;
+            driftPer10 * (accumulated - ST.accumulated_work_min) / 10;
           if (rep.timeS == null) t = (rep.distM * pace) / 1000;
         }
         workDoneS += t;

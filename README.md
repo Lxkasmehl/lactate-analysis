@@ -17,6 +17,7 @@ standard:
 
 ```
 lactate = L0 + (2.0 - L0) * exp(c * (fitness[week] - effective_pace) + day_form[session] + drift[session] * work_done)
+drift[session] = drift_vs_level * level[session] + session_noise
 effective_pace = pace - Σ cost_k * condition_k
 ```
 
@@ -38,9 +39,11 @@ effective_pace = pace - Σ cost_k * condition_k
   measurement noise) and how its lactate changed over the session at the same pace, kept
   separate so neither masquerades as a fitness change. Lactate is **not** assumed to rise
   over a session: below threshold it often peaks after the first reps and then holds or
-  falls, and this differs between athletes. The average direction (the "later in the
-  session" cost) has a neutral prior and is learned from the data; the report also counts
-  how often lactate went down, stayed or went up at held pace in the raw log.
+  falls, and this differs between athletes. The drift has a neutral average at 2.0 mmol/L
+  (the "later in the session" cost) plus a neutral slope on the level the session runs at
+  (`drift_vs_level`), both learned from the data; the planner uses them for later reps.
+  The report also counts how often lactate went down, stayed or went up at held pace in
+  the raw log.
 
 The report turns this into target paces per workout structure (400 m / 30 s, 1000 m,
 mile, 10 min). `heart_rate_model.py` adds the heart rate that goes with 2.0/3.0 mmol/L

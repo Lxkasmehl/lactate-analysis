@@ -302,20 +302,6 @@ def build_model(model_df: pd.DataFrame, design: pd.DataFrame, shoes: pd.DataFram
         form_raw = pm.Normal("form_raw", 0.0, 1.0, dims="session")
         form = pm.Deterministic("form", form_raw * form_sd, dims="session")
 
-        # Session-specific lactate drift over the session. Pace is steered by
-        # lactate (slow down when it drifts up), so without this the drift
-        # leaks into the pace-lactate relationship and flattens the curve.
-        # Its average direction is the accumulated_work cost (neutral prior:
-        # lactate can rise, hold or fall at constant pace); these are the
-        # per-session deviations from it. Drift may also depend on where the
-        # session sits: a session that runs high may keep climbing even when
-        # slowing down, while one that runs low can hold or drop at the same
-        # pace. drift_vs_level > 0 means exactly that.
-        drift_sd = pm.HalfNormal("drift_sd", sigma=0.3)
-        drift_vs_level = pm.Normal("drift_vs_level", 0.0, 0.5)
-        drift_raw = pm.Normal("drift_raw", 0.0, 1.0, dims="session")
-        drift = drift_vs_level * form + drift_raw * drift_sd
-
         effective_pace = pace - pm.math.dot(design.to_numpy(float), cost)
         if shoes.shape[1]:
             # Each logged shoe vs. your typical shoe, partially pooled: a shoe
@@ -324,8 +310,28 @@ def build_model(model_df: pd.DataFrame, design: pd.DataFrame, shoes: pd.DataFram
             shoe_raw = pm.Normal("shoe_raw", 0.0, 1.0, dims="shoe")
             shoe_effect = pm.Deterministic("shoe_effect", shoe_raw * shoe_sd, dims="shoe")
             effective_pace = effective_pace - pm.math.dot(shoes.to_numpy(float), shoe_effect)
+        level_per_rep = steepness * (fitness[model_df["week_idx"].to_numpy()] - effective_pace)
+
+        # Lactate drift over the session at constant pace. Pace is steered by
+        # lactate, so without a drift term it leaks into the pace-lactate
+        # relationship and flattens the curve. Its direction is NOT assumed:
+        # the average at 2.0 mmol/L is the accumulated_work cost (neutral
+        # prior), and it may depend on the intensity the session runs at
+        # (drift_vs_level, per unit of `level` = log((lactate - L0) / (2 - L0))
+        # on the curve): below threshold lactate often peaks early and then
+        # holds or falls, near threshold it tends to climb. Neutral prior
+        # again, so each athlete's data decides. Plus per-session deviations.
+        session_mean = np.zeros((len(session_ids), len(model_df)))
+        session_mean[session_codes, np.arange(len(model_df))] = 1.0
+        session_mean /= session_mean.sum(axis=1, keepdims=True)
+        session_level = pm.math.dot(session_mean, level_per_rep) + form
+        drift_sd = pm.HalfNormal("drift_sd", sigma=0.3)
+        drift_vs_level = pm.Normal("drift_vs_level", 0.0, 0.5)
+        drift_raw = pm.Normal("drift_raw", 0.0, 1.0, dims="session")
+        drift = drift_vs_level * session_level + drift_raw * drift_sd
+
         exponent = (
-            steepness * (fitness[model_df["week_idx"].to_numpy()] - effective_pace)
+            level_per_rep
             + form[session_codes]
             + drift[session_codes] * design["accumulated_work"].to_numpy(float)
         )
@@ -355,7 +361,7 @@ def fit(df: pd.DataFrame, draws: int = 1000, tune: int = 1000, chains: int = 4, 
             draws=draws,
             tune=tune,
             chains=chains,
-            target_accept=0.95,
+            target_accept=0.98,
             random_seed=seed,
             progressbar=False,
             # Sequential chains: the model samples in about a minute, and
@@ -400,18 +406,6 @@ def pace_offset_for_lactate(steepness: np.ndarray, baseline: np.ndarray, target_
     return -np.log((target_lactate - baseline) / (REFERENCE_LACTATE - baseline)) / steepness
 
 
-def _drift_vs_level(fit_result: FitnessFit) -> dict:
-    """Extra lactate rise per 10 min of reps for a session running one typical
-    day-to-day deviation above the trend, vs. one running at the trend."""
-    rho = _draws(fit_result, "drift_vs_level")
-    form_sd = _draws(fit_result, "form_sd")
-    extra_pct = 100 * (np.exp(rho * form_sd) - 1)
-    return {
-        "extra_rise_pct_per_10min": _rounded(extra_pct),
-        "prob_high_start_keeps_climbing": round(float(np.mean(rho > 0)), 2),
-    }
-
-
 HELD_PACE_TOLERANCE_S = 2.0
 
 
@@ -432,16 +426,32 @@ def held_pace_changes(model_df: pd.DataFrame) -> dict:
     return {**counts, "n": sum(counts.values()), "tolerance_s_per_km": HELD_PACE_TOLERANCE_S}
 
 
+WITHIN_SESSION_LEVELS = [1.5, 2.0, 3.0]
+
+
 def _within_session(fit_result: FitnessFit, steepness: np.ndarray, baseline: np.ndarray, cost: np.ndarray) -> dict:
-    """Average lactate change over a session at constant pace, as learned
-    from the data: s/km per 10 min of reps and % lactate around 2.0 mmol/L."""
+    """Lactate change over 10 more minutes of reps at constant pace, as
+    learned from the data, for sessions running at different lactate levels:
+    % lactate and the equivalent s/km (positive = gets harder)."""
     per_10min = cost[:, [f.key for f in FACTORS].index("accumulated_work")]
-    lactate_after = baseline + (REFERENCE_LACTATE - baseline) * np.exp(steepness * per_10min)
-    pct = 100 * (lactate_after / REFERENCE_LACTATE - 1)
+    rho = _draws(fit_result, "drift_vs_level")
+    by_level = []
+    for lactate in WITHIN_SESSION_LEVELS:
+        level = np.log((lactate - baseline) / (REFERENCE_LACTATE - baseline))
+        change = steepness * per_10min + rho * level
+        after = baseline + (lactate - baseline) * np.exp(change)
+        pct = 100 * (after / lactate - 1)
+        by_level.append(
+            {
+                "lactate": lactate,
+                "pct_per_10min": _rounded(pct, 0),
+                "s_per_km_per_10min": _rounded(change / steepness),
+                "prob_rises": round(float(np.mean(change > 0)), 2),
+            }
+        )
     return {
-        "s_per_km_per_10min": _rounded(per_10min),
-        "lactate_pct_per_10min": _rounded(pct, 0),
-        "prob_rises": round(float(np.mean(per_10min > 0)), 2),
+        "by_level": by_level,
+        "prob_depends_on_level": round(float(max(np.mean(rho > 0), np.mean(rho < 0))), 2),
         "held_pace": held_pace_changes(fit_result.model_df),
     }
 
@@ -460,6 +470,7 @@ def _planner_export(
         "baseline": np.round(baseline[idx], 3).tolist(),
         "factor_keys": [f.key for f in FACTORS],
         "cost": np.round(cost[idx], 3).tolist(),
+        "drift_vs_level": np.round(_draws(fit_result, "drift_vs_level")[idx], 4).tolist(),
         "shoe_names": list(shoes.columns),
         "shoe_effects": np.round(shoe_effects, 3).tolist(),
         "reference_lactate": REFERENCE_LACTATE,
@@ -638,7 +649,6 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
             ),
         },
         "day_to_day_form_sd_s_per_km": round(float(np.median(_draws(fit_result, "form_sd") / steepness)), 1),
-        "drift_vs_level": _drift_vs_level(fit_result),
         "within_session": _within_session(fit_result, steepness, baseline, cost),
         "planner": _planner_export(fit_result, fitness[:, last_week], steepness, baseline, cost),
         "diagnostics": {

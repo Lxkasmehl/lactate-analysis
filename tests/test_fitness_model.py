@@ -163,3 +163,12 @@ def test_held_pace_changes_counts_both_directions():
 def test_accumulated_work_prior_is_neutral():
     factor = next(f for f in fitness_model.FACTORS if f.key == "accumulated_work")
     assert factor.prior_mean == 0.0
+
+
+def test_within_session_by_level_and_planner_export(fitted):
+    _, _, summary = fitted
+    within = summary["within_session"]
+    assert [row["lactate"] for row in within["by_level"]] == fitness_model.WITHIN_SESSION_LEVELS
+    assert 0.5 <= within["prob_depends_on_level"] <= 1.0
+    planner = summary["planner"]
+    assert len(planner["drift_vs_level"]) == len(planner["steepness"])

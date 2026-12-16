@@ -249,22 +249,27 @@
     <p class="note">
       <strong>Lactate over a session.</strong> Lactate does not have to rise over a session at the same pace: below
       threshold it often peaks after the first reps and then holds or falls, closer to threshold it tends to climb, and
-      this differs between athletes. The model therefore assumes no direction and learns it from your data.
+      this differs between athletes. The model therefore assumes no direction and learns from your data how it depends
+      on the level a session runs at.
       {% if ws.held_pace.n %}In your log, between two measurements of the same session with the pace held
       (within ±{{ ws.held_pace.tolerance_s_per_km | round | int }} s/km), lactate went down {{ ws.held_pace.down }} times,
       stayed the same {{ ws.held_pace.same }} times and went up {{ ws.held_pace.up }} times.{% endif %}
-      On average, 10 more minutes of reps at the same pace change lactate around 2 mmol/L by
-      <strong>{{ "%+.0f" | format(ws.lactate_pct_per_10min.median) }}%</strong>
-      (95%: {{ "%+.0f" | format(ws.lactate_pct_per_10min.lo95) }} to {{ "%+.0f" | format(ws.lactate_pct_per_10min.hi95) }}%),
-      but single sessions vary a lot around that (next paragraph).
     </p>
-    {% set dl = summary.fitness.drift_vs_level %}
+    <div class="table-wrap"><table>
+      <tr><th>Session running at</th><th class="num">10 more min of reps, same pace</th><th class="num">95% range</th><th class="num">Probability it rises</th></tr>
+      {% for row in ws.by_level %}
+      <tr>
+        <td>{{ "%.1f" | format(row.lactate) }} mmol/L</td>
+        <td class="num">{{ "%+.0f" | format(row.pct_per_10min.median) }}% lactate</td>
+        <td class="num muted">{{ "%+.0f" | format(row.pct_per_10min.lo95) }} to {{ "%+.0f" | format(row.pct_per_10min.hi95) }}%</td>
+        <td class="num">{{ (row.prob_rises * 100) | round | int }}%</td>
+      </tr>
+      {% endfor %}
+    </table></div>
     <p class="note">
-      <strong>Starting high vs. starting low.</strong> In a session that runs one typical day-to-day deviation above your
-      trend, lactate changes by an extra {{ "%+.0f" | format(dl.extra_rise_pct_per_10min.median) }}% per 10 minutes of reps
-      (95%: {{ "%+.0f" | format(dl.extra_rise_pct_per_10min.lo95) }} to {{ "%+.0f" | format(dl.extra_rise_pct_per_10min.hi95) }}%)
-      compared with a session running at the trend; a session that runs low rises correspondingly less, holds or falls.
-      {{ (dl.prob_high_start_keeps_climbing * 100) | round | int }}% probability that this "high stays high" pattern is real in your data.
+      {{ (ws.prob_depends_on_level * 100) | round | int }}% probability that the direction really depends on the level in
+      your data (50% would mean no information). Single sessions still vary around these values; the planner uses them
+      for later reps at your target lactate.
     </p>
     <p class="note">
       <strong>How sure is this?</strong> Because you steer pace by lactate, each workout type is run at almost the same
