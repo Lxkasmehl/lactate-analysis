@@ -5,7 +5,16 @@ on:
     # Twice a day: 7:00 and 21:00 US Central (daylight time), after AM and PM sessions.
     - cron: "0 12 * * *"
     - cron: "0 2 * * *"
-  # "Run workflow" button in the GitHub Actions tab (also in the GitHub app).
+  # Code changes show up right away instead of at the next scheduled run.
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "pyproject.toml"
+      - ".github/workflows/report.yml"
+  # "Run workflow" button in the GitHub Actions tab (also in the GitHub app), and
+  # started via the API by the tool that writes the sheet, right after new rows.
   workflow_dispatch:
 
 concurrency:
