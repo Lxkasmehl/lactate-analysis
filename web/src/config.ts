@@ -1,0 +1,18 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+
+export interface Operator { name: string; address: string[]; email: string }
+export interface Config { registrationOpen: boolean; operator: Operator | null; mailProvider: string | null }
+
+export function useConfig() {
+  return useQuery({ queryKey: ["config"], queryFn: () => api<Config>("/api/config"), staleTime: Infinity });
+}
+
+/** Invite link opened before signing in: remembered (also across tabs, e.g. the confirmation mail) until signed in. */
+const INVITE_KEY = "lactate.coachInvite";
+export const rememberInvite = (token: string) => localStorage.setItem(INVITE_KEY, token);
+export const takeInvite = () => {
+  const t = localStorage.getItem(INVITE_KEY);
+  localStorage.removeItem(INVITE_KEY);
+  return t;
+};

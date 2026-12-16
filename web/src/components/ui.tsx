@@ -61,9 +61,9 @@ export function Field({ label, children, className }: { label: string; children:
   );
 }
 
-export function Check({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Check({ label, className, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode }) {
   return (
-    <label className="flex items-center gap-2 self-end pb-2 text-sm">
+    <label className={cx("flex items-center gap-2 self-end pb-2 text-sm", className)}>
       <input type="checkbox" {...props} className="size-4 accent-[var(--accent)]" />
       {label}
     </label>

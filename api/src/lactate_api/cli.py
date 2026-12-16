@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import getpass
 import sys
 from pathlib import Path
@@ -95,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             if problem := password_problem(password):
                 raise SystemExit(problem)
             db.add(User(email=args.email.strip().lower(), display_name=args.name, is_admin=args.admin,
-                        password_hash=hash_password(password)))
+                        password_hash=hash_password(password), email_verified_at=dt.datetime.now(dt.timezone.utc)))
             print(f"Created {args.email}.")
         elif args.cmd == "set-password":
             user = _user(db, args.email)

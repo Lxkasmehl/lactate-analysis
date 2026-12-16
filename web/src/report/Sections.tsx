@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { certainty, mmss, paceBoth, paceKm, pct, signed, signedS } from "../format";
+import { certainty, mmss, pace, paceBoth, pct, perUnit, sPer, signed, signedP, signedS, unit } from "../format";
 import type { SessionSummary, Similar, Summary } from "../types";
 import { Card, Muted, Note, Pill, Section, Select, Swatch, TableWrap } from "../components/ui";
 import { Plot } from "../components/Plot";
@@ -20,8 +20,8 @@ export function Overview({ s }: { s: Summary }) {
         {Object.entries(st.current).map(([t, v]) => (
           <div key={t}>
             <div className="text-xs text-ink-2">{targetSwatch(t)}Pace at {t} mmol/L, standard conditions</div>
-            <div className="text-2xl font-semibold tabular-nums">{paceKm(v.median)}</div>
-            <div className="text-xs text-ink-3 tabular-nums">{paceBoth(v.median)} · 95%: {paceKm(v.lo95)}–{paceKm(v.hi95)}</div>
+            <div className="text-2xl font-semibold tabular-nums">{pace(v.median)}</div>
+            <div className="text-xs text-ink-3 tabular-nums">{paceBoth(v.median)} · 95%: {pace(v.lo95)}–{pace(v.hi95)}</div>
           </div>
         ))}
         {st.comparisons.map((c) => (
@@ -49,7 +49,7 @@ export function TargetPaces({ s }: { s: Summary }) {
         What 2.0 and 3.0 mmol/L currently correspond to for typical rep structures, under otherwise standard conditions.
         Short reps with short rest can be run noticeably faster at the same lactate.
         {hr && " Heart rate is the average over a rep as your watch logs it: in short reps it never reaches its plateau, so it reads lower at the same lactate."}
-        {heat != null && ` Add about ${r1(heat)} s/km per °C above 15°C.`}
+        {heat != null && ` Add about ${r1(perUnit(heat))} ${sPer()} per °C above 15°C.`}
       </Note>
       <TableWrap>
         <table className="data">
@@ -66,7 +66,7 @@ export function TargetPaces({ s }: { s: Summary }) {
               <tr key={st.label}>
                 <td>{st.label}</td>
                 {["2.0", "3.0"].map((t) => (
-                  <td key={t} className="num">{paceBoth(st.pace[t].median)}<br /><Muted>{paceKm(st.pace[t].lo95)}–{paceKm(st.pace[t].hi95)}</Muted></td>
+                  <td key={t} className="num">{paceBoth(st.pace[t].median)}<br /><Muted>{pace(st.pace[t].lo95)}–{pace(st.pace[t].hi95)}</Muted></td>
                 ))}
                 {hr && ["2.0", "3.0"].map((t) => {
                   const h = hr.structures[i]?.hr[t];
@@ -82,14 +82,14 @@ export function TargetPaces({ s }: { s: Summary }) {
 }
 
 export function Trend({ s }: { s: Summary }) {
-  const build = useCallback((c: ReturnType<typeof chartColors>) => fitnessTrend(s, c), [s]);
+  const build = useCallback((c: ReturnType<typeof chartColors>) => fitnessTrend(s, c), [s, unit()]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Section id="trend" title="Is your fitness improving?">
       <Note>
         The lines show the pace that would produce exactly 2.0 and 3.0 mmol/L under standard conditions, week by week
         (shaded: 80% and 95% certainty). Each dot is one session, converted to that same standard: its raw pace and lactate,
         corrected for conditions, then shifted along your own lactate curve to the nearest target. Dots scatter around the
-        line because of day-to-day form (sleep, fatigue, measurement noise), about ±{s.fitness.day_to_day_form_sd_s_per_km} s/km
+        line because of day-to-day form (sleep, fatigue, measurement noise), about ±{r1(perUnit(s.fitness.day_to_day_form_sd_s_per_km))} {sPer()}{" "}
         for you. The trend is what's left once that noise is averaged out.
       </Note>
       <Card className="p-2"><Plot build={build} height={480} label="Pace at 2.0 and 3.0 mmol/L over time, with sessions as dots" /></Card>
@@ -116,7 +116,7 @@ export function Cycles({ s }: { s: Summary }) {
                 {c.pace_at_reference ? (
                   <>
                     <td className="num">{paceBoth(c.pace_at_reference.median)}</td>
-                    <td className="num"><Muted>{paceKm(c.pace_at_reference.lo95)}–{paceKm(c.pace_at_reference.hi95)}</Muted></td>
+                    <td className="num"><Muted>{pace(c.pace_at_reference.lo95)}–{pace(c.pace_at_reference.hi95)}</Muted></td>
                     <td>{c.change_vs_previous ? <>{signedS(c.change_vs_previous.median)} <Pill>{certainty(c.change_vs_previous)}</Pill></> : <Muted>–</Muted>}</td>
                   </>
                 ) : (
@@ -132,11 +132,11 @@ export function Cycles({ s }: { s: Summary }) {
 }
 
 export function Factors({ s }: { s: Summary }) {
-  const build = useCallback((c: ReturnType<typeof chartColors>) => factorChart(s, c), [s]);
+  const build = useCallback((c: ReturnType<typeof chartColors>) => factorChart(s, c), [s, unit()]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Section id="factors" title="What makes a session harder or easier">
       <Note>
-        Every condition is expressed as a pace cost: "+5 s/km" means the condition makes a rep feel like running 5 s/km
+        Every condition is expressed as a pace cost: "+5 {sPer()}" means the condition makes a rep feel like running 5 {sPer()}{" "}
         faster. Hollow gray markers are what exercise physiology research would expect before seeing your data; blue is the
         estimate after combining that with your data. Where the blue bar is much narrower than the gray one, your data taught
         the model something; where they overlap almost fully, the number is mostly the literature value.
@@ -152,7 +152,7 @@ export function Factors({ s }: { s: Summary }) {
               <tr key={f.key}>
                 <td>{f.label}<br /><Muted>{f.unit}</Muted></td>
                 <td className="num">{signedS(f.median)}</td>
-                <td className="num"><Muted>{signed(f.ci95[0])} to {signed(f.ci95[1])}</Muted></td>
+                <td className="num"><Muted>{signedP(f.ci95[0])} to {signedP(f.ci95[1])}</Muted></td>
                 <td className="num">{f.n_reps_affected}</td>
                 <td><Pill>{f.learned_from_data ? "learned from your data" : "mostly literature"}</Pill></td>
                 <td className="text-ink-3">{f.rationale}</td>
@@ -170,7 +170,7 @@ export function Shoes({ s }: { s: Summary }) {
   return (
     <Section id="shoes" title="Which shoe is most efficient for you">
       <Note>
-        Each logged shoe compared with your typical shoe, in s/km at the same lactate (negative = more efficient). Reps
+        Each logged shoe compared with your typical shoe, in {sPer()} at the same lactate (negative = more efficient). Reps
         without a logged shoe count as your typical shoe. Shoes with few reps are pulled toward "typical" until there's enough
         data, which keeps one lucky session from crowning a winner. {s.fitness.n_reps_with_shoe} reps have a shoe logged.
       </Note>
@@ -186,7 +186,7 @@ export function Shoes({ s }: { s: Summary }) {
                 <td className="num">{sh.n_sessions}</td>
                 <td className="num">{sh.n_reps}</td>
                 <td className="num">{signedS(sh.median)}</td>
-                <td className="num"><Muted>{signed(sh.ci95[0])} to {signed(sh.ci95[1])}</Muted></td>
+                <td className="num"><Muted>{signedP(sh.ci95[0])} to {signedP(sh.ci95[1])}</Muted></td>
                 <td className="num">{pct(sh.prob_most_efficient)}</td>
               </tr>
             ))}
@@ -205,8 +205,8 @@ export function Curve({ s }: { s: Summary }) {
       <Note>
         The model uses the classic lactate curve: a resting baseline (yours: about {curve.baseline_mmol.median} mmol/L) plus
         a part that rises exponentially with speed. Going from 2.0 to 3.0 mmol/L takes about{" "}
-        <strong>{curve.s_per_km_2_to_3.median} s/km</strong> more speed (95%: {curve.s_per_km_2_to_3.lo95}–{curve.s_per_km_2_to_3.hi95}).
-        This is why a simple lactate ÷ speed ratio misleads: running 5 s/km slower around 2 mmol/L lowers lactate by roughly{" "}
+        <strong>{r1(perUnit(curve.s_per_km_2_to_3.median))} {sPer()}</strong> more speed (95%: {r1(perUnit(curve.s_per_km_2_to_3.lo95))}–{r1(perUnit(curve.s_per_km_2_to_3.hi95))}).
+        This is why a simple lactate ÷ speed ratio misleads: running {unit() === "mi" ? "8 s/mi" : "5 s/km"} slower around 2 mmol/L lowers lactate by roughly{" "}
         {Math.round(curve.lactate_drop_5s_slower_pct.median)}% with no change in fitness at all. The normalized pace in this app
         corrects for that.
       </Note>
@@ -215,7 +215,7 @@ export function Curve({ s }: { s: Summary }) {
         it often peaks after the first reps and then holds or falls, closer to threshold it tends to climb, and this differs
         between athletes. The model therefore assumes no direction and learns from your data how it depends on the level a
         session runs at.
-        {hp.n > 0 && ` In your log, between two measurements of the same session with the pace held (within ±${Math.round(hp.tolerance_s_per_km)} s/km), lactate went down ${hp.down} times, stayed the same ${hp.same} times and went up ${hp.up} times (${hp.n_whole_segments} of these compare all reps between the measurements, the rest only the two measured reps).`}
+        {hp.n > 0 && ` In your log, between two measurements of the same session with the pace held (within ±${Math.round(perUnit(hp.tolerance_s_per_km))} ${sPer()}), lactate went down ${hp.down} times, stayed the same ${hp.same} times and went up ${hp.up} times (${hp.n_whole_segments} of these compare all reps between the measurements, the rest only the two measured reps).`}
       </Note>
       <TableWrap>
         <table className="data mb-4">
@@ -250,7 +250,7 @@ export function Curve({ s }: { s: Summary }) {
         {co.n_later_reps} measurements after the first rep, the pace of the earlier reps is known for {co.n_from_sheet}, is
         estimated from the earlier measured reps of the same session for {co.n_from_earlier_tests} and is unknown for{" "}
         {co.n_unknown}.
-        {co.n_uneven > 0 && ` ${co.n_uneven} measurements followed reps more than ${Math.round(co.uneven_threshold_s)} s/km apart (fastest vs. slowest earlier rep).`}
+        {co.n_uneven > 0 && ` ${co.n_uneven} measurements followed reps more than ${Math.round(perUnit(co.uneven_threshold_s))} ${sPer()} apart (fastest vs. slowest earlier rep).`}
       </Note>
       <Note>
         <strong>How sure is this?</strong> Because you steer pace by lactate, each workout type is run at almost the same pace,
@@ -262,7 +262,7 @@ export function Curve({ s }: { s: Summary }) {
 }
 
 export function HeartRate({ s }: { s: Summary }) {
-  const build = useCallback((c: ReturnType<typeof chartColors>) => heartRateChart(s, c), [s]);
+  const build = useCallback((c: ReturnType<typeof chartColors>) => heartRateChart(s, c), [s, unit()]); // eslint-disable-line react-hooks/exhaustive-deps
   const hr = s.heart_rate;
   if (!hr) return null;
   return (
@@ -297,15 +297,15 @@ export function Compare({ s, initial }: { s: Summary; initial?: string }) {
   const current = byId[picked];
   const matches = (current && s.similar_sessions[current.session_id]) || [];
   const other = matches[0] ? byId[matches[0].session_id] ?? null : null;
-  const build = useCallback((c: ReturnType<typeof chartColors>) => sessionChart(current, other, c), [current, other]);
+  const build = useCallback((c: ReturnType<typeof chartColors>) => sessionChart(current, other, c), [current, other, unit()]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!current) return null;
   const ref = s.fitness.planner.reference_lactate.toFixed(1);
   const describe = (x: { session_id: string; mean_pace_s_per_km: number; mean_lactate: number }) => {
     const all = byId[x.session_id]?.mean_pace_all_reps;
     return (
       <>
-        {paceKm(x.mean_pace_s_per_km)} at {x.mean_lactate.toFixed(1)} mmol/L
-        {all != null && Math.abs(all - x.mean_pace_s_per_km) >= 1 && <><br /><Muted>all reps {paceKm(all)}</Muted></>}
+        {pace(x.mean_pace_s_per_km)} at {x.mean_lactate.toFixed(1)} mmol/L
+        {all != null && Math.abs(all - x.mean_pace_s_per_km) >= 1 && <><br /><Muted>all reps {pace(all)}</Muted></>}
       </>
     );
   };
@@ -321,7 +321,7 @@ export function Compare({ s, initial }: { s: Summary; initial?: string }) {
       </Select>
       {current.segments.length > 0 && <Card className="mb-3 p-2"><Plot build={build} height={360} label="Pace per segment and lactate per measurement" /></Card>}
       <Note>
-        This session: <strong>{describe(current)}</strong> · {current.surface_group} · normalized {paceKm(current.normalized_pace[ref])} @ {ref} mmol/L
+        This session: <strong>{describe(current)}</strong> · {current.surface_group} · normalized {pace(current.normalized_pace[ref])} @ {ref} mmol/L
       </Note>
       {matches.length === 0 ? (
         <Note>No earlier sessions to compare with.</Note>
@@ -337,10 +337,10 @@ export function Compare({ s, initial }: { s: Summary; initial?: string }) {
                   <tr key={m.session_id}>
                     <td>{m.date} {m.period ?? ""}<br /><Muted>{m.workout_type ?? ""} · {m.surface_group}</Muted></td>
                     <td className="num">{describe(m)}</td>
-                    <td className="num">{signed(m.raw_pace_diff)}</td>
-                    <td className="num"><Muted>{signed(m.conditions_correction)}</Muted></td>
-                    <td className="num"><Muted>{signed(m.curve_correction)}</Muted></td>
-                    <td className="num"><strong>{signed(m.normalized_diff)}</strong></td>
+                    <td className="num">{signedP(m.raw_pace_diff)}</td>
+                    <td className="num"><Muted>{signedP(m.conditions_correction)}</Muted></td>
+                    <td className="num"><Muted>{signedP(m.curve_correction)}</Muted></td>
+                    <td className="num"><strong>{signedP(m.normalized_diff)}</strong></td>
                     <td>{verdict(m)}</td>
                   </tr>
                 ))}
@@ -348,10 +348,10 @@ export function Compare({ s, initial }: { s: Summary; initial?: string }) {
             </table>
           </TableWrap>
           <ul className="mt-3 max-w-[80ch] list-disc pl-5 text-sm text-ink-2">
-            <li><strong>about the same</strong>: within ±{SAME_THRESHOLD} s/km after correction.</li>
+            <li><strong>about the same</strong>: within ±{SAME_THRESHOLD} s/km{unit() === "mi" ? ` (${r1(perUnit(SAME_THRESHOLD))} s/mi)` : ""} after correction.</li>
             <li><strong>clearly better / worse</strong>: the difference is bigger than all the model's corrections together.</li>
             <li><strong>probably better / worse</strong>: the verdict comes mainly from the corrections; if the curve or a condition effect is a bit off, it could flip.</li>
-            <li>Single sessions vary about ±{Math.round(s.fitness.day_to_day_form_sd_s_per_km)} s/km from day to day, so one comparison is a hint; a pattern over several sessions is what counts.</li>
+            <li>Single sessions vary about ±{Math.round(perUnit(s.fitness.day_to_day_form_sd_s_per_km))} {sPer()} from day to day, so one comparison is a hint; a pattern over several sessions is what counts.</li>
           </ul>
         </>
       )}
@@ -386,14 +386,14 @@ export function SessionTable({ s }: { s: Summary }) {
                 <td>{x.workout_type ?? "–"}<br /><Muted>{x.surface ?? ""}</Muted></td>
                 <td className="tabular-nums">{x.segments.map((g) => <span key={g.to_rep} className="block whitespace-nowrap">{segmentText(g)}</span>)}</td>
                 <td className="num">
-                  {paceKm(x.mean_pace_all_reps ?? x.mean_pace_s_per_km)}
+                  {pace(x.mean_pace_all_reps ?? x.mean_pace_s_per_km)}
                   {x.pacing_change_s != null && Math.abs(x.pacing_change_s) >= 3 && (
                     <><br /><Muted>{x.pacing_change_s < 0 ? "faster" : "slower"} by {Math.round(Math.abs(x.pacing_change_s))} s</Muted></>
                   )}
                 </td>
                 <td className="num">{x.mean_lactate.toFixed(1)}</td>
                 <td className="num"><Muted>{(x.mean_lactate / (1000 / x.mean_pace_s_per_km)).toFixed(2)}</Muted></td>
-                <td className="num">{paceKm(x.normalized_pace["2.0"])}</td>
+                <td className="num">{pace(x.normalized_pace["2.0"])}</td>
                 <td className="num">{signedS(x.form_s_per_km)}</td>
               </tr>
             ))}

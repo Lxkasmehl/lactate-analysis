@@ -17,7 +17,16 @@ PASSWORD = "correct horse battery"
 def settings(tmp_path):
     url = f"sqlite:///{tmp_path / 'test.db'}"
     migrate(url)
-    return Settings(database_url=url, domain="localhost", secure_cookies=False)
+    return Settings(database_url=url, domain="localhost", secure_cookies=False, smtp_url="memory://",
+                    mail_from="app@example.com", operator_name="Op", operator_address="Street 1|12345 Town",
+                    operator_email="op@example.com", registration_enabled=True)
+
+
+@pytest.fixture
+def outbox():
+    from lactate_api import mail
+    mail.outbox.clear()
+    return mail.outbox
 
 
 @pytest.fixture
@@ -30,6 +39,7 @@ def db(settings):
 def make_user(db):
     def _make(email, consent=True):
         user = User(email=email, display_name=email.split("@")[0], password_hash=hash_password(PASSWORD),
+                    email_verified_at=dt.datetime.now(dt.timezone.utc),
                     health_data_consent_at=dt.datetime.now(dt.timezone.utc) if consent else None)
         db.add(user)
         db.commit()

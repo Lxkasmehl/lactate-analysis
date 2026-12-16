@@ -1,0 +1,79 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useConfig, type Operator } from "../config";
+import { Spinner } from "../components/ui";
+
+function Page({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <article className="mx-auto max-w-[70ch] px-4 py-10 text-[0.95rem] leading-relaxed text-ink-2 [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-ink [&_li]:mb-1 [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-5">
+      <Link to="/" className="text-sm text-accent">← Lactate</Link>
+      <h1 className="mt-4 mb-4 text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+      {children}
+    </article>
+  );
+}
+
+function Contact({ op }: { op: Operator }) {
+  return (
+    <p>
+      {op.name}<br />
+      {op.address.map((line) => <span key={line}>{line}<br /></span>)}
+      E-mail: <a className="text-accent" href={`mailto:${op.email}`}>{op.email}</a>
+    </p>
+  );
+}
+
+export function Imprint() {
+  const { data, isLoading } = useConfig();
+  if (isLoading) return <Page title="Imprint"><Spinner /></Page>;
+  return (
+    <Page title="Imprint">
+      {data?.operator ? (
+        <>
+          <p>Information according to § 5 DDG (German Digital Services Act):</p>
+          <Contact op={data.operator} />
+          <p>Responsible for the content according to § 18 (2) MStV: {data.operator.name}, address as above.</p>
+          <p>This is a private, non-commercial project. The source code is public at{" "}
+            <a className="text-accent" href="https://github.com/Lxkasmehl/lactate-analysis">github.com/Lxkasmehl/lactate-analysis</a>.</p>
+        </>
+      ) : <p>The operator details haven't been set up yet.</p>}
+    </Page>
+  );
+}
+
+export function Privacy() {
+  const { data, isLoading } = useConfig();
+  if (isLoading) return <Page title="Privacy policy"><Spinner /></Page>;
+  const op = data?.operator;
+  const mail = data?.mailProvider;
+  return (
+    <Page title="Privacy policy">
+      <p>Last updated: December 2026. This page explains which personal data the Lactate app stores, why, and what you can do about it.</p>
+
+      <h2>Who is responsible</h2>
+      {op ? <Contact op={op} /> : <p>The operator details haven't been set up yet.</p>}
+
+      <h2>What we store and why</h2>
+      <ul>
+        <li><strong>Your account:</strong> e-mail address, name, unit preference, password (only as a salted Argon2 hash), passkeys (only the public key). Needed to run your account (Art. 6 (1) (b) GDPR).</li>
+        <li><strong>Your training data:</strong> workouts, reps, times, rest, heart rate, lactate values, conditions (surface, temperature, humidity), shoes and notes you enter or send, and the analyses computed from them. Lactate and heart rate are health data. We store and analyze them only with your explicit consent (Art. 9 (2) (a) GDPR), which you give in the app and can withdraw at any time by deleting your account.</li>
+        <li><strong>Coach connections:</strong> who coaches whom. A coach can read your data only after you invited them or accepted their request, and only until you end the connection. Coaches can't change your data.</li>
+        <li><strong>Security:</strong> a sign-in cookie (only its hash is stored on the server, valid for up to 90 days or until you sign out), the IP address of failed sign-ins and sign-up attempts for 15 minutes to stop password guessing (Art. 6 (1) (f) GDPR), and single-use links from our e-mails (only their hash).</li>
+      </ul>
+      <p>The analysis runs on our own server. Your data is never sold, never used for advertising and never shared with anyone except the coaches you approve. There is no tracking, no analytics and no advertising. The app uses only the cookies it needs to keep you signed in; your theme choice is kept in your browser's local storage.</p>
+
+      <h2>Where the data is processed</h2>
+      <ul>
+        <li><strong>Hosting:</strong> Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen, Germany. Server in Nuremberg, Germany. Processing on our behalf under a data processing agreement (Art. 28 GDPR).</li>
+        <li><strong>E-mail:</strong> {mail ? <>{mail} sends our e-mails (address confirmation, password reset, coach requests). It receives your e-mail address and the message.</> : <>e-mails (address confirmation, password reset, coach requests) are sent through an e-mail provider, which receives your e-mail address and the message.</>}</li>
+        <li><strong>Backups:</strong> a daily database backup is kept on the server for 14 days. An encrypted copy (AES-256, the key never leaves us) is stored in a private repository at GitHub Inc., USA; GitHub can't read it. Data you delete can remain in older encrypted backups; we open them only to restore the service after data loss.</li>
+      </ul>
+
+      <h2>How long</h2>
+      <p>As long as your account exists. When you delete your account in the app, your account, training data, analyses and coach connections are deleted at once (backups as described above).</p>
+
+      <h2>Your rights</h2>
+      <p>You can get a copy of all your data (Account → Download my data, as JSON), correct it in the app, and delete your account and all data (Account → Delete account). You also have the right to restriction of processing and to object, and to withdraw your consent at any time without affecting what was done before. For anything else write to {op ? <a className="text-accent" href={`mailto:${op.email}`}>{op.email}</a> : "the operator"}. You may also complain to a data protection supervisory authority.</p>
+    </Page>
+  );
+}

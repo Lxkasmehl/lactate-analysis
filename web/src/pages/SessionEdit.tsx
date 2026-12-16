@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { mmss, parseTime } from "../format";
+import { pace, parseTime } from "../format";
 import { emptyForm, emptyRow, formFromRecord, recordFromForm, REST_TYPES, rowsFromWorkout, SURFACES, WORKOUT_TYPES,
   type FormState, type RepRow, type SessionRecord } from "../sessions";
 import { Button, Card, ErrorText, Field, Input, Note, Select, Spinner } from "../components/ui";
@@ -149,7 +149,7 @@ function Editor({ athleteId, id, initial }: { athleteId: string; id: string | nu
                   <Cell label="#"><input className={CELL} inputMode="numeric" value={r.number} onChange={(e) => setRep(r.key, { number: e.target.value })} aria-label="Rep number" /></Cell>
                   <Cell label="Distance (m)"><input className={CELL} inputMode="decimal" value={r.distance} onChange={(e) => setRep(r.key, { distance: e.target.value })} aria-label="Distance in meters" /></Cell>
                   <Cell label="Time"><input className={CELL} placeholder="m:ss" value={r.time} onChange={(e) => setRep(r.key, { time: e.target.value })} aria-label="Time" /></Cell>
-                  <Cell label="Pace"><span className="block text-right text-sm text-ink-3 tabular-nums">{t && d > 0 ? `${mmss((t / d) * 1000)}/km` : "–"}</span></Cell>
+                  <Cell label="Pace"><span className="block text-right text-sm text-ink-3 tabular-nums">{t && d > 0 ? pace((t / d) * 1000) : "–"}</span></Cell>
                   <Cell label="Rest (s)"><input className={CELL} inputMode="numeric" value={r.rest} onChange={(e) => setRep(r.key, { rest: e.target.value })} aria-label="Rest in seconds" /></Cell>
                   <Cell label="Rest type">
                     <select className={CELL} value={r.restType} onChange={(e) => setRep(r.key, { restType: e.target.value })} aria-label="Rest type">

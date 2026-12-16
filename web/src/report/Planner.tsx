@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { kmh, mmss, mph, paceKm, paceMi } from "../format";
+import { kmh, mmss, mph, pace, paceAlt, unit } from "../format";
 import { ENVIRONMENTS, outdoorEquivalentIncline, plan, type Environment, type PlanOptions, type PlanRow } from "../planner";
 import type { Summary } from "../types";
 import { Card, Check, Field, Input, Muted, Note, Select, TableWrap } from "../components/ui";
@@ -95,7 +95,7 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
   return (
     <>
       <div className="mb-4 flex flex-wrap gap-x-10 gap-y-3">
-        <Stat label="Average target" value={paceKm(avg)} sub={`${paceMi(avg)}${treadmill ? ` · ${kmh(avg)} km/h · ${mph(avg)} mph at ${incline}%` : ""}`} />
+        <Stat label="Average target" value={pace(avg)} sub={`${paceAlt(avg)}${treadmill ? ` · ${kmh(avg)} km/h · ${mph(avg)} mph at ${incline}%` : ""}`} />
         {hrs && (
           <Stat label="Heart rate guide" sub="watch average per rep"
             value={`${Math.round(Math.min(...hrs)) === Math.round(Math.max(...hrs)) ? Math.round(hrs[0]) : `${Math.round(Math.min(...hrs))}–${Math.round(Math.max(...hrs))}`} bpm`} />
@@ -106,7 +106,7 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
         <table className="data">
           <thead>
             <tr>
-              <th>#</th><th>Rep / rest</th><th className="num">Pace (80% range)</th><th className="num">per mile</th>
+              <th>#</th><th>Rep / rest</th><th className="num">Pace (80% range)</th><th className="num">{unit() === "km" ? "per mile" : "per km"}</th>
               {treadmill && <th className="num">Treadmill speed</th>}
               <th className="num">{timed ? "Distance" : "Rep time"}</th>
               {hrs && <th className="num">HR (80% range)</th>}
@@ -117,8 +117,8 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>{repLabel(r)} <Muted>/ {Math.round(r.rep.rest)} s</Muted></td>
-                <td className="num">{paceKm(r.pace.med)}<br /><Muted>{mmss(r.pace.lo)}–{mmss(r.pace.hi)}</Muted></td>
-                <td className="num">{paceMi(r.pace.med)}</td>
+                <td className="num">{pace(r.pace.med)}<br /><Muted>{mmss(r.pace.lo)}–{mmss(r.pace.hi)}</Muted></td>
+                <td className="num">{paceAlt(r.pace.med)}</td>
                 {treadmill && <td className="num">{kmh(r.pace.med)} km/h<br /><Muted>{mph(r.pace.med)} mph</Muted></td>}
                 <td className="num">{r.rep.timeS != null ? `${((r.rep.timeS / r.pace.med) * 1000).toFixed(0)} m` : mmss(r.time)}</td>
                 {r.hr && <td className="num">{Math.round(r.hr.med)} bpm<br /><Muted>{Math.round(r.hr.lo)}–{Math.round(r.hr.hi)}</Muted></td>}

@@ -84,6 +84,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if not verify_password(user.password_hash if user else None, body.password):
         raise _fail(db, ip, "E-mail or password is wrong.")
+    if user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail="unverified")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
     start_session(db, response, request, settings, user)

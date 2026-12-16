@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { paceKm } from "../format";
+import { pace } from "../format";
 import type { SessionRecord } from "../sessions";
 import { Muted, Note, Pill, Spinner, TableWrap } from "../components/ui";
 
@@ -42,7 +42,7 @@ export function Sessions({ athleteId, canEdit }: { athleteId: string; canEdit: b
                     <td>{s.workout_type ?? "–"}<br /><Muted>{s.surface ?? ""}{s.shoe ? ` · ${s.shoe}` : ""}</Muted></td>
                     <td className="num">{s.reps.length}</td>
                     <td className="tabular-nums">{s.measurements.map((m) => `${m.after_rep}: ${m.mmol.toFixed(1)}`).join(" · ")}</td>
-                    <td className="num">{avg ? paceKm(avg) : "–"}</td>
+                    <td className="num">{avg ? pace(avg) : "–"}</td>
                     <td><Pill>{s.source}</Pill></td>
                   </tr>
                 );

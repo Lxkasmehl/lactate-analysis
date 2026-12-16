@@ -93,6 +93,30 @@ class LoginAttempt(Base):
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class EmailToken(TimestampMixin, Base):
+    """Single-use link sent by e-mail: confirm the address or reset the password. Only the hash is stored."""
+    __tablename__ = "email_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # verify, reset
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CoachInvite(TimestampMixin, Base):
+    """Link an athlete gives to a coach; opening it (signed in) makes that user the athlete's coach.
+    Single use; the athlete created it, so that is the athlete's consent."""
+    __tablename__ = "coach_invites"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class CoachLink(TimestampMixin, Base):
     """A coach may see an athlete's data once the athlete accepted."""
     __tablename__ = "coach_links"
@@ -101,7 +125,7 @@ class CoachLink(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     coach_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, active, revoked
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending (coach asked), active
     accepted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 

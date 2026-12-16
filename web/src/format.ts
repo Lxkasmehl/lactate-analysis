@@ -5,9 +5,23 @@ export function mmss(seconds: number | null | undefined): string {
   const t = Math.round(seconds);
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
-export const paceKm = (s: number | null | undefined) => `${mmss(s)}/km`;
-export const paceMi = (s: number | null | undefined) => (s == null ? "?" : `${mmss(s * MILE_KM)}/mi`);
-export const paceBoth = (s: number | null | undefined) => `${paceKm(s)} (${paceMi(s)})`;
+// Display unit, from the signed-in user's preference (km or miles). All data stays in s/km;
+// only what is shown is converted. Set once per page render in App.
+export type Unit = "km" | "mi";
+let UNIT: Unit = "km";
+export const setUnit = (u: Unit) => { UNIT = u; };
+export const unit = () => UNIT;
+const factor = (u: Unit) => (u === "mi" ? MILE_KM : 1);
+/** A pace or pace difference in s/km, converted to seconds per display unit. */
+export const perUnit = (v: number) => v * factor(UNIT);
+/** "s/km" or "s/mi" */
+export const sPer = () => `s/${UNIT}`;
+const paceIn = (u: Unit, s: number | null | undefined) => (s == null ? "?" : `${mmss(s * factor(u))}/${u}`);
+/** Pace in the display unit, "3:20/km" or "5:22/mi". */
+export const pace = (s: number | null | undefined) => paceIn(UNIT, s);
+/** Pace in the other unit. */
+export const paceAlt = (s: number | null | undefined) => paceIn(UNIT === "km" ? "mi" : "km", s);
+export const paceBoth = (s: number | null | undefined) => `${pace(s)} (${paceAlt(s)})`;
 export const kmh = (s: number) => (3600 / s).toFixed(1);
 export const mph = (s: number) => (3600 / (s * MILE_KM)).toFixed(1);
 
@@ -17,7 +31,10 @@ export function signed(v: number | null | undefined, digits = 1): string {
   if (Math.abs(v) < 0.5 * 10 ** -digits) return `±${(0).toFixed(digits)}`;
   return (v > 0 ? "+" : "−") + Math.abs(v).toFixed(digits);
 }
-export const signedS = (v: number | null | undefined) => `${signed(v)} s/km`;
+/** A pace difference given in s/km, in the display unit without the unit: "+1.6" */
+export const signedP = (v: number | null | undefined, digits = 1) => signed(v == null ? v : perUnit(v), digits);
+/** Same with the unit: "+1.6 s/mi" */
+export const signedS = (v: number | null | undefined) => `${signedP(v)} ${sPer()}`;
 
 export function certainty(c: { verdict: string; prob_faster: number }): string {
   const pct = (p: number) => `${Math.round(p * 100)}%`;

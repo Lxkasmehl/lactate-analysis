@@ -26,4 +26,4 @@ ENV PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/matplotlib
 EXPOSE 8010
 HEALTHCHECK --interval=1m --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8010/api/health')"
-CMD ["sh", "-c", "lactate-admin migrate && exec uvicorn --factory lactate_api.app:create_app --host 0.0.0.0 --port 8010 --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "lactate-admin migrate && exec uvicorn --factory lactate_api.app:create_app --host 0.0.0.0 --port 8010 --proxy-headers --forwarded-allow-ips '*' --no-access-log"]

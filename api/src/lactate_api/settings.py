@@ -22,6 +22,28 @@ class Settings:
     internal_token_hash: str = field(default_factory=lambda: os.environ.get("LACTATE_INTERNAL_TOKEN_HASH", ""))
     static_dir: str = field(default_factory=lambda: os.environ.get("LACTATE_STATIC_DIR", ""))
     session_days: int = 90
+    # Mail: smtp[s]://user:password@host:port; without it no mail is sent and nobody can register.
+    smtp_url: str = field(default_factory=lambda: os.environ.get("LACTATE_SMTP_URL", ""))
+    mail_from: str = field(default_factory=lambda: os.environ.get("LACTATE_MAIL_FROM", ""))
+    mail_provider: str = field(default_factory=lambda: os.environ.get("LACTATE_MAIL_PROVIDER", ""))
+    # Who runs the app (imprint, privacy policy). Address lines separated by "|".
+    operator_name: str = field(default_factory=lambda: os.environ.get("LACTATE_OPERATOR_NAME", ""))
+    operator_address: str = field(default_factory=lambda: os.environ.get("LACTATE_OPERATOR_ADDRESS", ""))
+    operator_email: str = field(default_factory=lambda: os.environ.get("LACTATE_OPERATOR_EMAIL", ""))
+    registration_enabled: bool = field(default_factory=lambda: _bool("LACTATE_REGISTRATION", False))
+
+    @property
+    def mail_configured(self) -> bool:
+        return bool(self.smtp_url and self.mail_from)
+
+    @property
+    def operator_configured(self) -> bool:
+        return bool(self.operator_name and self.operator_address and self.operator_email)
+
+    @property
+    def registration_open(self) -> bool:
+        """Strangers may sign up only when confirmation mails work and the imprint is complete."""
+        return self.registration_enabled and self.mail_configured and self.operator_configured
 
     @property
     def rp_id(self) -> str:

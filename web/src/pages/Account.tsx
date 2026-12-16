@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
 import { Button, Card, ErrorText, Field, Input, Muted, Note, Section, Select } from "../components/ui";
@@ -8,23 +9,89 @@ import type { Theme } from "../theme";
 export function Account({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
   return (
     <>
-      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Account</h1>
-      <Section title="Display">
-        <div className="grid max-w-md grid-cols-2 gap-3">
-          <Field label="Theme">
-            <Select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </Select>
-          </Field>
-        </div>
-      </Section>
+      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Account</h1>
+      <p className="mb-6 text-sm text-ink-3">Signed in as {user.email}</p>
+      <Profile user={user} theme={theme} setTheme={setTheme} />
+      <CoachesSection />
       <Passkeys />
       <PasswordForm />
-      <Section title="Signed in as">
-        <Note>{user.email}</Note>
-      </Section>
+      <YourData />
     </>
+  );
+}
+
+function Profile({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
+  const setUser = useSetUser();
+  const [name, setName] = useState(user.displayName);
+  const [error, setError] = useState("");
+  async function save(patch: Partial<Pick<User, "displayName" | "units">>) {
+    setError("");
+    try {
+      setUser((await api<{ user: User }>("/api/auth/me", { method: "PATCH", json: patch })).user);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <Section title="Profile">
+      <div className="grid max-w-xl gap-3 sm:grid-cols-[1fr_8rem_8rem]">
+        <Field label="Name (shown to your coaches)">
+          <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== user.displayName && save({ displayName: name.trim() })} />
+        </Field>
+        <Field label="Units">
+          <Select value={user.units} onChange={(e) => save({ units: e.target.value as User["units"] })}>
+            <option value="km">km</option>
+            <option value="mi">miles</option>
+          </Select>
+        </Field>
+        <Field label="Theme">
+          <Select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </Select>
+        </Field>
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </Section>
+  );
+}
+
+function YourData() {
+  const setUser = useSetUser();
+  const [password, setPassword] = useState("");
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  async function remove(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      await api("/api/auth/delete-account", { method: "POST", json: { password } });
+      setUser(null);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <Section title="Your data">
+      <Note>
+        Everything the app stores about you, as a JSON file: account, sessions with every rep and lactate value, shoes, cycles,
+        coach connections and the latest analysis. See the <a className="text-accent" href="/privacy">privacy policy</a>.
+      </Note>
+      <div className="mb-6"><a href="/api/auth/export" download className="inline-block rounded-md border border-line px-3 py-1.5 text-sm hover:border-accent">Download my data</a></div>
+      <Card className="max-w-xl">
+        <h3 className="mb-1 font-semibold">Delete account</h3>
+        <Note>Deletes your account, all sessions, analyses and coach connections at once. This can't be undone; download your data first if you want to keep it.</Note>
+        {!open ? <Button variant="danger" onClick={() => setOpen(true)}>Delete account…</Button> : (
+          <form onSubmit={remove} className="flex flex-wrap items-end gap-2">
+            <input type="email" autoComplete="username" hidden readOnly />
+            <Field label="Your password to confirm" className="flex-1"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+            <Button type="submit" variant="danger">Delete everything</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          </form>
+        )}
+        <ErrorText>{error}</ErrorText>
+      </Card>
+    </Section>
   );
 }
 
@@ -119,8 +186,8 @@ export function Consent({ user }: { user: User }) {
       <h2 className="mb-2 text-lg font-semibold">Your training data</h2>
       <Note>
         This app stores your lactate values, heart rate and workouts to analyze them. These count as health data. They are used
-        only for your analysis, are visible only to you and to coaches you invite, and are never sold or shared. You can
-        delete them at any time. {user.email && <>Signed in as {user.email}.</>}
+        only for your analysis, are visible only to you and to coaches you approve, and are never sold or shared. You can
+        delete them at any time (Account → Delete account). Details in the <a className="text-accent" href="/privacy">privacy policy</a>. {user.email && <>Signed in as {user.email}.</>}
       </Note>
       <Button onClick={agree}>I agree that my training data is stored and analyzed</Button>
       <ErrorText>{error}</ErrorText>
