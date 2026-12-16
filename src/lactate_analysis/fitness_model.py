@@ -23,9 +23,10 @@ The model, per rep i in session s, week w:
   dropped or overfit.
 - ``form_s`` is the day-to-day deviation of one session (sleep, fatigue,
   nutrition, measurement noise) that the trend shouldn't absorb, and each
-  session also gets its own lactate drift over accumulated work: because
-  pace is steered by lactate (slow down when it drifts up), a shared drift
-  would let that feedback flatten the estimated curve.
+  session also gets its own lactate drift over accumulated work (up or
+  down; the shared average is the accumulated_work cost, with a neutral
+  prior): because pace is steered by lactate, a shared drift alone would
+  let that feedback flatten the estimated curve.
 
 Heart rate is not a condition here (it's a consequence of intensity); it
 gets its own model in heart_rate_model.py.
@@ -113,8 +114,10 @@ FACTORS: list[Factor] = [
         "between reps.",
     ),
     Factor(
-        "accumulated_work", "Later in the session", "per 10 min of reps already run (vs. 15 min)", 2.0, 2.0,
-        "Lactate drifts up over a session even at constant pace as fatigue builds.",
+        "accumulated_work", "Later in the session", "per 10 min of reps already run (vs. 15 min)", 0.0, 3.0,
+        "Goes both ways, and differs between athletes: fatigue and glycogen use can push lactate up "
+        "at the same pace, but below threshold it often peaks after the first reps and then holds or "
+        "even falls as clearance catches up. The prior is neutral, so the direction comes from your data.",
     ),
     Factor(
         "indoor", "Indoors (hall or treadmill)", "on/off", 0.0, 4.0,
@@ -302,9 +305,11 @@ def build_model(model_df: pd.DataFrame, design: pd.DataFrame, shoes: pd.DataFram
         # Session-specific lactate drift over the session. Pace is steered by
         # lactate (slow down when it drifts up), so without this the drift
         # leaks into the pace-lactate relationship and flattens the curve.
-        # Drift may depend on where the session sits: experience says a
-        # session that runs high tends to keep climbing even when slowing
-        # down, while one that runs low can hold or even drop at the same
+        # Its average direction is the accumulated_work cost (neutral prior:
+        # lactate can rise, hold or fall at constant pace); these are the
+        # per-session deviations from it. Drift may also depend on where the
+        # session sits: a session that runs high may keep climbing even when
+        # slowing down, while one that runs low can hold or drop at the same
         # pace. drift_vs_level > 0 means exactly that.
         drift_sd = pm.HalfNormal("drift_sd", sigma=0.3)
         drift_vs_level = pm.Normal("drift_vs_level", 0.0, 0.5)
@@ -404,6 +409,40 @@ def _drift_vs_level(fit_result: FitnessFit) -> dict:
     return {
         "extra_rise_pct_per_10min": _rounded(extra_pct),
         "prob_high_start_keeps_climbing": round(float(np.mean(rho > 0)), 2),
+    }
+
+
+HELD_PACE_TOLERANCE_S = 2.0
+
+
+def held_pace_changes(model_df: pd.DataFrame) -> dict:
+    """Raw data, no model: between consecutive measurements of one session
+    with the pace held (within HELD_PACE_TOLERANCE_S), how often lactate went
+    down, stayed the same (within 3%) or went up."""
+    counts = {"down": 0, "same": 0, "up": 0}
+    ordered = model_df.sort_values(["session_id", "rep_number"], kind="stable")
+    for _, rows in ordered.groupby("session_id"):
+        pace = rows["pace_s_per_km"].to_numpy(float)
+        lactate = rows["lactate_mmol"].to_numpy(float)
+        for i in range(1, len(rows)):
+            if abs(pace[i] - pace[i - 1]) > HELD_PACE_TOLERANCE_S:
+                continue
+            change = np.log(lactate[i] / lactate[i - 1])
+            counts["down" if change < -0.03 else "up" if change > 0.03 else "same"] += 1
+    return {**counts, "n": sum(counts.values()), "tolerance_s_per_km": HELD_PACE_TOLERANCE_S}
+
+
+def _within_session(fit_result: FitnessFit, steepness: np.ndarray, baseline: np.ndarray, cost: np.ndarray) -> dict:
+    """Average lactate change over a session at constant pace, as learned
+    from the data: s/km per 10 min of reps and % lactate around 2.0 mmol/L."""
+    per_10min = cost[:, [f.key for f in FACTORS].index("accumulated_work")]
+    lactate_after = baseline + (REFERENCE_LACTATE - baseline) * np.exp(steepness * per_10min)
+    pct = 100 * (lactate_after / REFERENCE_LACTATE - 1)
+    return {
+        "s_per_km_per_10min": _rounded(per_10min),
+        "lactate_pct_per_10min": _rounded(pct, 0),
+        "prob_rises": round(float(np.mean(per_10min > 0)), 2),
+        "held_pace": held_pace_changes(fit_result.model_df),
     }
 
 
@@ -600,6 +639,7 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
         },
         "day_to_day_form_sd_s_per_km": round(float(np.median(_draws(fit_result, "form_sd") / steepness)), 1),
         "drift_vs_level": _drift_vs_level(fit_result),
+        "within_session": _within_session(fit_result, steepness, baseline, cost),
         "planner": _planner_export(fit_result, fitness[:, last_week], steepness, baseline, cost),
         "diagnostics": {
             "n_reps": int(len(model_df)),

@@ -144,3 +144,22 @@ def test_summary_and_report_render(fitted, tmp_path):
 
 def test_format_pace():
     assert report_html.format_pace(195.0) == "3:15/km (5:14/mi)"
+
+
+def test_held_pace_changes_counts_both_directions():
+    df = pd.DataFrame(
+        {
+            "session_id": ["a", "a", "a", "b", "b", "c", "c"],
+            "rep_number": [2, 4, 6, 1, 3, 1, 2],
+            "pace_s_per_km": [210.0, 210.0, 209.0, 200.0, 200.5, 200.0, 190.0],
+            "lactate_mmol": [1.9, 1.6, 1.62, 2.0, 2.6, 2.0, 3.0],
+        }
+    )
+    counts = fitness_model.held_pace_changes(df)
+    # session c changed pace by 10 s/km and is not counted
+    assert counts == {"down": 1, "same": 1, "up": 1, "n": 3, "tolerance_s_per_km": 2.0}
+
+
+def test_accumulated_work_prior_is_neutral():
+    factor = next(f for f in fitness_model.FACTORS if f.key == "accumulated_work")
+    assert factor.prior_mean == 0.0

@@ -30,13 +30,17 @@ effective_pace = pace - Σ cost_k * condition_k
   identical either way). `c` therefore has a fairly tight literature prior (2 → 3 mmol/L
   ≈ 8-12 s/km).
 - **`cost_k`**: each condition as a pace cost in s/km (treadmill, road, offroad,
-  incline, heat, rep number, rep duration, rest, jog rest, second session of the
+  incline, heat, work already done in the session, rep duration, rest, jog rest, second session of the
   day). Each has a **literature-based prior**, so sparse factors still get a sensible,
   honestly uncertain estimate instead of being dropped or overfit. The report shows
   prior vs. estimate, so you see where your data taught the model something.
 - **`day_form`, `drift`**: how a single session deviated from the trend (sleep, fatigue,
-  measurement noise) and how fast its lactate drifted up, kept separate so neither
-  masquerades as a fitness change.
+  measurement noise) and how its lactate changed over the session at the same pace, kept
+  separate so neither masquerades as a fitness change. Lactate is **not** assumed to rise
+  over a session: below threshold it often peaks after the first reps and then holds or
+  falls, and this differs between athletes. The average direction (the "later in the
+  session" cost) has a neutral prior and is learned from the data; the report also counts
+  how often lactate went down, stayed or went up at held pace in the raw log.
 
 The report turns this into target paces per workout structure (400 m / 30 s, 1000 m,
 mile, 10 min). `heart_rate_model.py` adds the heart rate that goes with 2.0/3.0 mmol/L
