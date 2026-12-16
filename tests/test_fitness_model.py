@@ -157,7 +157,12 @@ def test_held_pace_changes_counts_both_directions():
     )
     counts = fitness_model.held_pace_changes(df)
     # session c changed pace by 10 s/km and is not counted
-    assert counts == {"down": 1, "same": 1, "up": 1, "n": 3, "tolerance_s_per_km": 2.0}
+    assert counts == {"down": 1, "same": 1, "up": 1, "n_whole_segments": 0, "n": 3, "tolerance_s_per_km": 2.0}
+
+    # whole segments decide when known: same measured reps, but faster reps in between
+    df["seg_pace_s_per_km"] = [210.0, 210.0, 204.0, 200.0, 200.0, 200.0, 190.0]
+    counts = fitness_model.held_pace_changes(df)
+    assert counts["n_whole_segments"] == 2 and counts["n"] == 2
 
 
 def test_accumulated_work_prior_is_neutral():

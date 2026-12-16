@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from lactate_analysis import cycles, features, ingest, sessions
 
 
@@ -41,3 +43,28 @@ def test_previous_pace_prefers_sheet_then_earlier_tests():
     prev, source = _previous_pace(df)
     assert list(source) == ["none", "earlier tests", "sheet", "none", "earlier tests"]
     assert list(prev) == [200.0, 200.0, 195.0, 190.0, 190.0]
+
+
+def test_segments_reconstruct_unmeasured_reps():
+    import numpy as np
+    import pandas as pd
+
+    from lactate_analysis.features import _segments
+
+    # 7 reps at 200, 200, 196, 194, 194, 192, 192 s/km; measured after reps 3 and 7
+    paces = [200, 200, 196, 194, 194, 192, 192]
+    df = pd.DataFrame(
+        {
+            "session_id": ["a", "a"],
+            "rep_number": [3, 7],
+            "pace_s_per_km": [196.0, 192.0],
+            "prev_avg_pace_s": [np.mean(paces[:2]), np.mean(paces[:6])],
+            "prev_fastest_pace_s": [200.0, 192.0],
+            "prev_slowest_pace_s": [200.0, 200.0],
+        }
+    )
+    seg = _segments(df)
+    assert list(seg["seg_from_rep"]) == [1, 4]
+    assert seg["between_pace_s_per_km"].iloc[1] == pytest.approx(np.mean(paces[3:6]))
+    assert seg["seg_pace_s_per_km"].iloc[1] == pytest.approx(np.mean(paces[3:7]))
+    assert seg["seg_pace_s_per_km"].iloc[0] == pytest.approx(np.mean(paces[:3]))

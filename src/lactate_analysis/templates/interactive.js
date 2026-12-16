@@ -215,11 +215,58 @@
   const ref = P.reference_lactate.toFixed(1);
   const SAME_THRESHOLD = 3; // s/km
 
+  // Pace per segment as steps, lactate at each measurement as dots.
+  function sessionTraces(s, label, color, dash) {
+    const x = [], y = [], lx = [], ly = [], text = [];
+    s.segments.forEach((g) => {
+      const pace = g.pace ?? g.measured_pace;
+      const from = g.pace != null && g.from_rep ? g.from_rep : g.to_rep;
+      x.push(from - 0.5, g.to_rep + 0.5, null);
+      y.push(pace, pace, null);
+      lx.push(g.to_rep);
+      ly.push(g.lactate);
+      text.push(`${label}<br>reps ${from}–${g.to_rep}: ${paceKm(pace)}${g.pace == null ? " (measured rep only)" : ""}<br>${g.lactate.toFixed(1)} mmol/L`);
+    });
+    return [
+      { x, y, mode: "lines", line: { color, width: 3, dash }, name: `${label} pace`, hoverinfo: "skip" },
+      { x: lx, y: ly, yaxis: "y2", mode: "markers+lines", line: { color, width: 1, dash: "dot" },
+        marker: { color, size: 10, symbol: dash ? "circle-open" : "circle" }, name: `${label} lactate`, text, hovertemplate: "%{text}<extra></extra>" },
+    ];
+  }
+
+  function renderSessionChart(current, match) {
+    const box = el("sim-chart");
+    if (!window.Plotly || !current.segments || !current.segments.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const traces = sessionTraces(current, `${current.date} ${current.period || ""}`.trim(), "#1f6feb", null);
+    const shown = [current];
+    if (match && byId[match.session_id]) {
+      shown.push(byId[match.session_id]);
+      traces.push(...sessionTraces(byId[match.session_id], `${match.date} ${match.period || ""}`.trim(), "#8b949e", "dash"));
+    }
+    const paces = shown.flatMap((s) => s.segments.map((g) => g.pace ?? g.measured_pace));
+    const lo = Math.floor((Math.min(...paces) - 3) / 5) * 5, hi = Math.ceil((Math.max(...paces) + 3) / 5) * 5;
+    const ticks = [];
+    for (let v = lo; v <= hi; v += 5) ticks.push(v);
+    const lacMax = Math.max(...shown.flatMap((s) => s.segments.map((g) => g.lactate)));
+    Plotly.react(box, traces, {
+      height: 300, margin: { l: 60, r: 60, t: 10, b: 40 }, showlegend: false,
+      xaxis: { title: { text: "Rep" }, dtick: 1, zeroline: false },
+      yaxis: { title: { text: "Pace /km" }, range: [hi, lo], tickvals: ticks, ticktext: ticks.map(mmss) },
+      yaxis2: { title: { text: "Lactate (mmol/L)" }, overlaying: "y", side: "right", range: [0, Math.max(4, lacMax + 0.5)], showgrid: false },
+    }, { displayModeBar: false, responsive: true });
+  }
+
   function renderSimilar() {
     const current = byId[picker.value];
     const matches = data.similar[current.session_id] || [];
+    renderSessionChart(current, matches[0]);
     const out = el("sim-output");
-    const describe = (s) => `${paceKm(s.mean_pace_s_per_km)} at ${s.mean_lactate.toFixed(1)} mmol/L`;
+    const describe = (s) => {
+      const all = byId[s.session_id] && byId[s.session_id].mean_pace_all_reps;
+      return `${paceKm(s.mean_pace_s_per_km)} at ${s.mean_lactate.toFixed(1)} mmol/L` +
+        (all && Math.abs(all - s.mean_pace_s_per_km) >= 1 ? `<br><span class="muted">all reps ${paceKm(all)}</span>` : "");
+    };
     let html = `<p class="note" style="margin-top:0.8rem">This session: <strong>${describe(current)}</strong> · ${esc(current.surface_group)} ·
       normalized ${paceKm(current.normalized_pace[ref])} @ ${ref} mmol/L</p>`;
     if (!matches.length) {

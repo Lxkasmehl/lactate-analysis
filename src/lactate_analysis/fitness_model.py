@@ -263,6 +263,9 @@ def prepare_model_frame(df: pd.DataFrame) -> pd.DataFrame:
     for col in ("humidity_pct", "shoes", "incline_pct", "rest_duration_s", "rest_type", "temperature_c"):
         if col not in model_df.columns:
             model_df[col] = np.nan
+    for col in ("seg_from_rep", "seg_pace_s_per_km", "between_pace_s_per_km", "seg_pace_err_s"):
+        if col not in model_df.columns:
+            model_df[col] = np.nan
     if "prev_pace_s_per_km" not in model_df.columns:
         model_df["prev_pace_s_per_km"] = model_df["pace_s_per_km"]
         model_df["prev_pace_source"] = "none"
@@ -433,18 +436,26 @@ HELD_PACE_TOLERANCE_S = 2.0
 def held_pace_changes(model_df: pd.DataFrame) -> dict:
     """Raw data, no model: between consecutive measurements of one session
     with the pace held (within HELD_PACE_TOLERANCE_S), how often lactate went
-    down, stayed the same (within 3%) or went up."""
-    counts = {"down": 0, "same": 0, "up": 0}
+    down, stayed the same (within 3%) or went up. "Held" compares the whole
+    segments (all reps since the previous measurement) where they are known
+    from the sheet, else only the two measured reps."""
+    counts = {"down": 0, "same": 0, "up": 0, "n_whole_segments": 0}
     ordered = model_df.sort_values(["session_id", "rep_number"], kind="stable")
+    segment = ordered["seg_pace_s_per_km"] if "seg_pace_s_per_km" in ordered else pd.Series(np.nan, index=ordered.index)
     for _, rows in ordered.groupby("session_id"):
         pace = rows["pace_s_per_km"].to_numpy(float)
+        seg = segment.loc[rows.index].to_numpy(float)
         lactate = rows["lactate_mmol"].to_numpy(float)
         for i in range(1, len(rows)):
-            if abs(pace[i] - pace[i - 1]) > HELD_PACE_TOLERANCE_S:
+            whole = not (np.isnan(seg[i]) or np.isnan(seg[i - 1]))
+            a, b = (seg[i - 1], seg[i]) if whole else (pace[i - 1], pace[i])
+            if abs(b - a) > HELD_PACE_TOLERANCE_S:
                 continue
             change = np.log(lactate[i] / lactate[i - 1])
             counts["down" if change < -0.03 else "up" if change > 0.03 else "same"] += 1
-    return {**counts, "n": sum(counts.values()), "tolerance_s_per_km": HELD_PACE_TOLERANCE_S}
+            counts["n_whole_segments"] += int(whole)
+    n = counts["down"] + counts["same"] + counts["up"]
+    return {**counts, "n": n, "tolerance_s_per_km": HELD_PACE_TOLERANCE_S}
 
 
 CARRYOVER_EXAMPLES = [("400 m", 75.0), ("1000 m", 190.0), ("1 mile", 320.0), ("10 min", 600.0)]
@@ -609,9 +620,28 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
     for code, session_id in enumerate(session_ids):
         rows = model_df[session_codes == code]
         first = rows.iloc[0]
+        segments = [
+            {
+                "from_rep": int(r.seg_from_rep) if pd.notna(r.seg_from_rep) else None,
+                "to_rep": int(r.rep_number),
+                "pace": round(float(r.seg_pace_s_per_km), 1) if pd.notna(r.seg_pace_s_per_km) else None,
+                "measured_pace": round(float(r.pace_s_per_km), 1),
+                "lactate": float(r.lactate_mmol),
+            }
+            for r in rows.sort_values("rep_number").itertuples()
+        ]
+        known = [g for g in segments if g["pace"] is not None and g["from_rep"]]
+        all_known = len(known) == len(segments)
+        reps_covered = sum(g["to_rep"] - g["from_rep"] + 1 for g in known)
         sessions.append(
             {
                 "session_id": session_id,
+                "segments": segments,
+                # mean pace of every rep up to the last measurement (None if a segment is unknown)
+                "mean_pace_all_reps": round(sum(g["pace"] * (g["to_rep"] - g["from_rep"] + 1) for g in known) / reps_covered, 1)
+                if all_known and reps_covered else None,
+                # last segment minus first: negative = got faster over the session
+                "pacing_change_s": round(known[-1]["pace"] - known[0]["pace"], 1) if all_known and len(known) > 1 else None,
                 "date": str(first["date"].date()),
                 "period": first.get("session_period"),
                 "workout_type": first.get("workout_type") if pd.notna(first.get("workout_type")) else None,

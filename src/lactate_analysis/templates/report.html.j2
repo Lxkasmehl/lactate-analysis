@@ -26,6 +26,7 @@
   .tile .sub { color: var(--text-3); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
   .table-wrap { overflow-x: auto; }
+  td.segments span { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; }
   table { border-collapse: collapse; width: 100%; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--text-2); font-weight: 600; font-size: 0.8rem; }
@@ -253,7 +254,9 @@
       on the level a session runs at.
       {% if ws.held_pace.n %}In your log, between two measurements of the same session with the pace held
       (within ±{{ ws.held_pace.tolerance_s_per_km | round | int }} s/km), lactate went down {{ ws.held_pace.down }} times,
-      stayed the same {{ ws.held_pace.same }} times and went up {{ ws.held_pace.up }} times.{% endif %}
+      stayed the same {{ ws.held_pace.same }} times and went up {{ ws.held_pace.up }} times
+      ({{ ws.held_pace.n_whole_segments }} of these compare all reps between the measurements, the rest only the two
+      measured reps).{% endif %}
     </p>
     <div class="table-wrap"><table>
       <tr><th>Session running at</th><th class="num">10 more min of reps, same pace</th><th class="num">95% range</th><th class="num">Probability it rises</th></tr>
@@ -311,30 +314,35 @@
   <section>
     <h2>Compare with similar sessions</h2>
     <p class="note">
-      Pick a session to see the earlier sessions most like it (rep length, rest, surface, time of day, temperature). The
+      Pick a session to see how it went (pace of each segment as steps, lactate at each measurement as dots, the most
+      similar earlier session dashed for comparison) and the earlier sessions most like it (rep length, rest, surface, time of day, temperature). The
       columns add up: raw pace difference + conditions correction + lactate-curve correction = normalized difference.
       Negative = the picked session was better. The smaller the two correction columns, the less the verdict depends on
       the model.
     </p>
     <select id="sim-session" class="picker" aria-label="Session to compare"></select>
+    <div id="sim-chart" class="session-chart"></div>
     <div id="sim-output"></div>
   </section>
 
   <section>
     <h2>Sessions</h2>
     <p class="note">
-      Most recent first. "Lactate ÷ speed" is the metric from the spreadsheet, for comparison. "Normalized" is the
+      Most recent first. "Segments" splits the session at each measurement: reps since the previous measurement, their
+      average pace and the lactate at the end (reconstructed from the sheet's "Prev Avg Pace"; * = only the measured rep
+      is known). "Avg pace" is over all reps when every segment is known, else over the measured reps.
+      "Lactate ÷ speed" is the metric from the spreadsheet, for comparison. "Normalized" is the
       session converted to 2.0 mmol/L under standard conditions. "Day form" is how far the session sat from your
       trend that week (positive = a better day than expected).
     </p>
     <div class="table-wrap"><table>
-      <tr><th>Date</th><th>Workout</th><th class="num">Reps</th><th class="num">Avg pace</th><th class="num">Avg lactate</th><th class="num">Lactate ÷ speed</th><th class="num">Normalized @ 2.0</th><th class="num">Day form</th></tr>
+      <tr><th>Date</th><th>Workout</th><th>Segments</th><th class="num">Avg pace</th><th class="num">Avg lactate</th><th class="num">Lactate ÷ speed</th><th class="num">Normalized @ 2.0</th><th class="num">Day form</th></tr>
       {% for s in sessions %}
       <tr>
         <td>{{ s.date }} <span class="muted">{{ s.period or "" }}</span></td>
         <td>{{ s.workout_type or "–" }}<br><span class="muted">{{ s.surface or "" }}</span></td>
-        <td class="num">{{ s.n_reps }}</td>
-        <td class="num">{{ s.mean_pace_s_per_km | pace_short }}</td>
+        <td class="segments">{% for g in s.segments %}<span>{% if g.from_rep and g.from_rep < g.to_rep %}{{ g.from_rep }}–{% endif %}{{ g.to_rep }}: {{ (g.pace or g.measured_pace) | pace_short }}{% if not g.pace %}*{% endif %} → {{ "%.1f" | format(g.lactate) }}</span>{% endfor %}</td>
+        <td class="num">{{ (s.mean_pace_all_reps or s.mean_pace_s_per_km) | pace_short }}{% if s.pacing_change_s is not none and s.pacing_change_s | abs >= 3 %}<br><span class="muted">{{ "faster" if s.pacing_change_s < 0 else "slower" }} by {{ s.pacing_change_s | abs | round | int }} s</span>{% endif %}</td>
         <td class="num">{{ "%.1f" | format(s.mean_lactate) }}</td>
         <td class="num muted">{{ "%.2f" | format(s.mean_lactate / (1000 / s.mean_pace_s_per_km)) }}</td>
         <td class="num">{{ s.normalized_pace["2.0"] | pace_short }}</td>

@@ -37,6 +37,11 @@ effective_pace = pace - Σ cost_k * condition_k
   prior of 2.5 min. Even pacing is unaffected. `Prev Fastest/Slowest Pace` are read and
   reported (uneven pacing), but not modelled: the extra lactate from an uneven mix at
   these spreads is well under 1 s/km.
+- **Segments**: two consecutive measurements and their `Prev Avg Pace` give the exact
+  average pace of the unmeasured reps between them (checked against `Prev Fastest/Slowest`).
+  The model uses that recent average for the earlier reps above; "pace held" in the report
+  compares whole segments; the session list and the session chart show pace per segment
+  with the lactate at its end.
 - **`cost_k`**: each condition as a pace cost in s/km (treadmill, road, offroad,
   incline, heat, work already done in the session, rep duration, rest, jog rest, second session of the
   day). Each has a **literature-based prior**, so sparse factors still get a sensible,
