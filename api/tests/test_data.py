@@ -1,0 +1,78 @@
+from conftest import session_body
+from sqlalchemy import select
+
+from lactate_api.models import ModelRun
+
+
+def test_create_list_update_delete(make_user, client_for, db):
+    user = make_user("a@example.com")
+    client = client_for(user)
+    base = f"/api/athletes/{user.id}/sessions"
+    r = client.post(base, json=session_body())
+    assert r.status_code == 201, r.text
+    session = r.json()["session"]
+    assert session["shoe"] == "Racer" and session["reps"][0]["rest_type"] == "Stand"
+    assert len(client.get(base).json()["sessions"]) == 1
+    assert client.post(base, json=session_body()).status_code == 409  # same date + AM
+
+    r = client.put(f"{base}/{session['id']}", json=session_body(after_rep=2, shoe=None))
+    assert r.status_code == 200 and r.json()["session"]["measurements"][0]["after_rep"] == 2
+    assert r.json()["session"]["shoe"] is None
+    assert client.delete(f"{base}/{session['id']}").status_code == 200
+    assert client.get(base).json()["sessions"] == []
+    # one queued fit at a time
+    assert len(db.scalars(select(ModelRun).where(ModelRun.status == "queued")).all()) == 1
+
+
+def test_measured_rep_needs_distance_and_time(make_user, client_for):
+    user = make_user("a@example.com")
+    body = session_body(after_rep=4)
+    r = client_for(user).post(f"/api/athletes/{user.id}/sessions", json=body)
+    assert r.status_code == 422 and "rep 4" in r.text
+
+
+def test_consent_needed_before_storing(make_user, client_for):
+    user = make_user("a@example.com", consent=False)
+    client = client_for(user)
+    assert client.post(f"/api/athletes/{user.id}/sessions", json=session_body()).status_code == 403
+    client.patch("/api/auth/me", json={"healthDataConsent": True})
+    assert client.post(f"/api/athletes/{user.id}/sessions", json=session_body()).status_code == 201
+
+
+def test_other_users_data_is_invisible(make_user, client_for):
+    owner, stranger = make_user("owner@example.com"), make_user("stranger@example.com")
+    own = client_for(owner)
+    sid = own.post(f"/api/athletes/{owner.id}/sessions", json=session_body()).json()["session"]["id"]
+    other = client_for(stranger)
+    for path in (f"/api/athletes/{owner.id}/sessions", f"/api/athletes/{owner.id}/sessions/{sid}",
+                 f"/api/athletes/{owner.id}/analysis", f"/api/athletes/{owner.id}/shoes",
+                 f"/api/athletes/{owner.id}/cycles"):
+        assert other.get(path).status_code == 404, path
+    assert other.put(f"/api/athletes/{owner.id}/sessions/{sid}", json=session_body()).status_code == 404
+    assert other.delete(f"/api/athletes/{owner.id}/sessions/{sid}").status_code == 404
+    # the stranger's own id with the owner's session id
+    assert other.get(f"/api/athletes/{stranger.id}/sessions/{sid}").status_code == 404
+    assert other.delete(f"/api/athletes/{stranger.id}/sessions/{sid}").status_code == 404
+    assert client_for().get(f"/api/athletes/{owner.id}/sessions").status_code == 401
+
+
+def test_coach_reads_but_cannot_write(make_user, client_for, link):
+    athlete, coach = make_user("athlete@example.com"), make_user("coach@example.com")
+    sid = client_for(athlete).post(f"/api/athletes/{athlete.id}/sessions",
+                                   json=session_body()).json()["session"]["id"]
+    coach_client = client_for(coach)
+    assert coach_client.get(f"/api/athletes/{athlete.id}/sessions").status_code == 404
+    link(coach, athlete, status="pending")
+    assert coach_client.get(f"/api/athletes/{athlete.id}/sessions").status_code == 404
+
+
+def test_active_coach(make_user, client_for, link):
+    athlete, coach = make_user("athlete@example.com"), make_user("coach@example.com")
+    sid = client_for(athlete).post(f"/api/athletes/{athlete.id}/sessions",
+                                   json=session_body()).json()["session"]["id"]
+    link(coach, athlete)
+    coach_client = client_for(coach)
+    assert len(coach_client.get(f"/api/athletes/{athlete.id}/sessions").json()["sessions"]) == 1
+    ids = [a["id"] for a in coach_client.get("/api/athletes").json()["athletes"]]
+    assert ids == [coach.id, athlete.id]
+    assert coach_client.delete(f"/api/athletes/{athlete.id}/sessions/{sid}").status_code == 403

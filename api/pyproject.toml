@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lactate-api"
+version = "0.1.0"
+description = "Web API, database and model worker for the lactate analysis app"
+requires-python = ">=3.12"
+dependencies = [
+    "lactate-analysis",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "argon2-cffi>=23.1",
+    "webauthn>=2.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "httpx>=0.28"]
+
+[project.scripts]
+lactate-admin = "lactate_api.cli:main"
+lactate-worker = "lactate_api.worker:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+lactate_api = ["migrations/*.ini", "migrations/*.py", "migrations/versions/*.py"]

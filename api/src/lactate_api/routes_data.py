@@ -1,0 +1,147 @@
+"""Training data and analysis of one athlete."""
+from __future__ import annotations
+
+import datetime as dt
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .deps import athlete_for_read, athlete_for_write, current_user, db_dep
+from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingSession, User
+from .schemas import SessionIn
+from .service import apply_session, enqueue_fit, latest_runs, load_sessions, session_record
+
+router = APIRouter(prefix="/api", tags=["data"])
+
+
+@router.get("/athletes")
+def athletes(user: User = Depends(current_user), db: Session = Depends(db_dep)):
+    """Athletes whose data the user can open: themselves, then athletes they coach."""
+    coached = db.scalars(select(User).join(CoachLink, CoachLink.athlete_id == User.id)
+                         .where(CoachLink.coach_id == user.id, CoachLink.status == "active")
+                         .order_by(User.display_name)).all()
+    return {"athletes": [{"id": a.id, "displayName": a.display_name or a.email, "self": a.id == user.id}
+                         for a in [user, *coached]]}
+
+
+# ---------- sessions ----------
+
+def _get_session(db: Session, athlete: User, session_id: str) -> TrainingSession:
+    ts = db.get(TrainingSession, session_id)
+    if ts is None or ts.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Not found.")
+    return ts
+
+
+def _save(db: Session, athlete: User, body: SessionIn, existing: TrainingSession | None = None) -> dict:
+    try:
+        ts = apply_session(db, athlete.id, body, source="web", existing=existing)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"There is already a {body.period} session on {body.date}.") from exc
+    enqueue_fit(db, athlete.id)
+    return {"session": session_record(ts)}
+
+
+@router.get("/athletes/{athlete_id}/sessions")
+def list_sessions(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    return {"sessions": [session_record(s) for s in load_sessions(db, athlete.id)]}
+
+
+@router.post("/athletes/{athlete_id}/sessions", status_code=201)
+def create_session(body: SessionIn, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    return _save(db, athlete, body)
+
+
+@router.get("/athletes/{athlete_id}/sessions/{session_id}")
+def get_session(session_id: str, athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    return {"session": session_record(_get_session(db, athlete, session_id))}
+
+
+@router.put("/athletes/{athlete_id}/sessions/{session_id}")
+def update_session(session_id: str, body: SessionIn, athlete: User = Depends(athlete_for_write),
+                   db: Session = Depends(db_dep)):
+    return _save(db, athlete, body, _get_session(db, athlete, session_id))
+
+
+@router.delete("/athletes/{athlete_id}/sessions/{session_id}")
+def delete_session(session_id: str, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    db.delete(_get_session(db, athlete, session_id))
+    enqueue_fit(db, athlete.id)
+    return {"ok": True}
+
+
+# ---------- shoes and cycles ----------
+
+@router.get("/athletes/{athlete_id}/shoes")
+def list_shoes(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    shoes = db.scalars(select(Shoe).where(Shoe.athlete_id == athlete.id).order_by(Shoe.retired, Shoe.name)).all()
+    return {"shoes": [{"id": s.id, "name": s.name, "retired": s.retired} for s in shoes]}
+
+
+class CycleIn(BaseModel):
+    label: str = Field(min_length=1, max_length=100)
+    start_date: dt.date
+    end_date: dt.date | None = None
+
+
+def _cycle_json(c: Cycle) -> dict:
+    return {"id": c.id, "label": c.label, "start_date": c.start_date.isoformat(),
+            "end_date": c.end_date.isoformat() if c.end_date else None}
+
+
+@router.get("/athletes/{athlete_id}/cycles")
+def list_cycles(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    cycles = db.scalars(select(Cycle).where(Cycle.athlete_id == athlete.id).order_by(Cycle.start_date)).all()
+    return {"cycles": [_cycle_json(c) for c in cycles]}
+
+
+@router.post("/athletes/{athlete_id}/cycles", status_code=201)
+def create_cycle(body: CycleIn, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    if body.end_date and body.end_date < body.start_date:
+        raise HTTPException(status_code=400, detail="The end is before the start.")
+    cycle = Cycle(athlete_id=athlete.id, **body.model_dump())
+    db.add(cycle)
+    enqueue_fit(db, athlete.id)
+    db.flush()
+    return {"cycle": _cycle_json(cycle)}
+
+
+@router.delete("/athletes/{athlete_id}/cycles/{cycle_id}")
+def delete_cycle(cycle_id: str, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    cycle = db.get(Cycle, cycle_id)
+    if cycle is None or cycle.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Not found.")
+    db.delete(cycle)
+    enqueue_fit(db, athlete.id)
+    return {"ok": True}
+
+
+# ---------- analysis ----------
+
+def _run_json(run: ModelRun | None) -> dict | None:
+    if run is None:
+        return None
+    return {"id": run.id, "status": run.status, "createdAt": run.created_at.isoformat(),
+            "startedAt": run.started_at.isoformat() if run.started_at else None,
+            "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
+            "error": run.error or None}
+
+
+@router.get("/athletes/{athlete_id}/analysis")
+def analysis(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    done, pending = latest_runs(db, athlete.id)
+    failed = db.scalar(select(ModelRun).where(ModelRun.athlete_id == athlete.id, ModelRun.status == "failed")
+                       .order_by(ModelRun.finished_at.desc()).limit(1))
+    if failed is not None and done is not None and failed.finished_at <= done.finished_at:
+        failed = None
+    return {"summary": done.summary if done else None, "run": _run_json(done), "pending": _run_json(pending),
+            "failed": _run_json(failed)}
+
+
+@router.post("/athletes/{athlete_id}/analysis/refresh", status_code=202)
+def refresh(athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    return {"pending": _run_json(enqueue_fit(db, athlete.id))}

@@ -9,18 +9,7 @@ from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
-from . import (
-    config,
-    cycles,
-    features,
-    fitness_model,
-    heart_rate_model,
-    ingest,
-    report_data,
-    report_html,
-    sessions,
-    validation,
-)
+from . import config, cycles, ingest, pipeline, report_html
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -62,18 +51,8 @@ def resolve_input(cli_input: str | None) -> str:
 def run(args: argparse.Namespace) -> dict:
     workbook_path = ingest.resolve_source(resolve_input(args.input))
     raw_df = ingest.load(workbook_path)
-    sessioned_df = sessions.assign_sessions(raw_df)
     cycle_defs = cycles.load_from_workbook(workbook_path) or cycles.load_cycle_definitions(args.cycles)
-    cycled_df = cycles.attach_cycle_labels(sessioned_df, cycle_defs)
-    feature_df = features.build_feature_frame(cycled_df)
-
-    validation_report = validation.build_validation_report(feature_df)
-    fit = fitness_model.fit(feature_df)
-    fitness_summary = fitness_model.summarize(fit, config.TARGET_LACTATE_LEVELS)
-    heart_rate_summary = heart_rate_model.fit_and_summarize(feature_df, config.TARGET_LACTATE_LEVELS)
-    summary = report_data.build_summary(
-        feature_df, validation_report, fitness_summary, cycle_defs, heart_rate_summary
-    )
+    summary = pipeline.analyze(raw_df, cycle_defs)
 
     output_json_path = Path(args.output_json)
     output_json_path.parent.mkdir(parents=True, exist_ok=True)

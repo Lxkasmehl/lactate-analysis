@@ -1,0 +1,209 @@
+"""Database tables.
+
+Training data is stored as whole workouts: a session has its reps (every rep
+that was run, as far as known) and its lactate measurements ("after rep n").
+Older data imported from a spreadsheet only knows the measured reps; for those
+the measurement keeps the spreadsheet's summary of the reps before it
+(prev_*_pace_s). When all reps before a measurement are stored, that summary is
+computed from the reps instead.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+
+from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text,
+                        UniqueConstraint, func)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+class TimestampMixin:
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
+
+
+# ---------- accounts ----------
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)  # stored lower-case
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    display_name: Mapped[str] = mapped_column(String(100), default="")
+    units: Mapped[str] = mapped_column(String(2), default="km")  # "km" or "mi"
+    email_verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Explicit consent to processing health data (GDPR Art. 9), required before storing training data
+    health_data_consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AuthSession(TimestampMixin, Base):
+    """Login session; only the SHA-256 of the cookie token is stored."""
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+
+
+class Passkey(TimestampMixin, Base):
+    __tablename__ = "passkeys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(60), default="Passkey")
+    rp_id: Mapped[str] = mapped_column(String(253))
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthChallenge(Base):
+    """Pending WebAuthn challenge (kept in the database so several API
+    processes can share it)."""
+    __tablename__ = "auth_challenges"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # "register" or "login"
+    challenge: Mapped[bytes] = mapped_column(LargeBinary)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LoginAttempt(Base):
+    """Failed logins, for rate limiting."""
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ip: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class CoachLink(TimestampMixin, Base):
+    """A coach may see an athlete's data once the athlete accepted."""
+    __tablename__ = "coach_links"
+    __table_args__ = (UniqueConstraint("coach_id", "athlete_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    coach_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, active, revoked
+    accepted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------- training data ----------
+
+class Shoe(TimestampMixin, Base):
+    __tablename__ = "shoes"
+    __table_args__ = (UniqueConstraint("athlete_id", "name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    strava_gear_id: Mapped[str | None] = mapped_column(String(40))
+    retired: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Cycle(TimestampMixin, Base):
+    """Training cycle (season block) for shading and per-cycle comparison."""
+    __tablename__ = "cycles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(100))
+    start_date: Mapped[dt.date] = mapped_column(Date)
+    end_date: Mapped[dt.date | None] = mapped_column(Date)  # None = still running
+
+
+class TrainingSession(TimestampMixin, Base):
+    __tablename__ = "training_sessions"
+    # The analysis treats date + AM/PM as one session.
+    __table_args__ = (UniqueConstraint("athlete_id", "date", "period"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    period: Mapped[str] = mapped_column(String(2), default="AM")  # AM / PM
+    workout_type: Mapped[str | None] = mapped_column(String(60))
+    surface: Mapped[str | None] = mapped_column(String(40))  # "Indoor Track" etc. marks indoor sessions
+    temperature_c: Mapped[float | None] = mapped_column(Float)
+    humidity_pct: Mapped[float | None] = mapped_column(Float)
+    shoe_id: Mapped[str | None] = mapped_column(ForeignKey("shoes.id", ondelete="SET NULL"))
+    strava_activity_id: Mapped[str | None] = mapped_column(String(40), index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(20), default="web")  # web, bot, import
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+    reps: Mapped[list[Rep]] = relationship(back_populates="session", cascade="all, delete-orphan",
+                                           order_by="Rep.number")
+    measurements: Mapped[list[LactateMeasurement]] = relationship(
+        back_populates="session", cascade="all, delete-orphan", order_by="LactateMeasurement.after_rep")
+    shoe: Mapped[Shoe | None] = relationship()
+
+
+class Rep(Base):
+    __tablename__ = "reps"
+    __table_args__ = (UniqueConstraint("session_id", "number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(ForeignKey("training_sessions.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)  # position in the whole workout, from 1
+    distance_m: Mapped[float | None] = mapped_column(Float)
+    duration_s: Mapped[float | None] = mapped_column(Float)
+    rest_s: Mapped[float | None] = mapped_column(Float)  # rest after this rep
+    rest_type: Mapped[str | None] = mapped_column(String(10))  # Stand, Jog, Float
+    heart_rate: Mapped[float | None] = mapped_column(Float)
+    incline_pct: Mapped[float | None] = mapped_column(Float)
+    surface: Mapped[str | None] = mapped_column(String(40))  # only if different from the session
+
+    session: Mapped[TrainingSession] = relationship(back_populates="reps")
+
+
+class LactateMeasurement(Base):
+    __tablename__ = "lactate_measurements"
+    __table_args__ = (UniqueConstraint("session_id", "after_rep"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(ForeignKey("training_sessions.id", ondelete="CASCADE"), index=True)
+    after_rep: Mapped[int] = mapped_column(Integer)
+    mmol: Mapped[float] = mapped_column(Float)
+    # Short/Long/Mixed Reps for the reps up to this measurement, if it differs from the session
+    workout_type: Mapped[str | None] = mapped_column(String(60))
+    # Summary of the reps before this one when they are not all stored (imported data)
+    prev_avg_pace_s: Mapped[float | None] = mapped_column(Float)
+    prev_fastest_pace_s: Mapped[float | None] = mapped_column(Float)
+    prev_slowest_pace_s: Mapped[float | None] = mapped_column(Float)
+
+    session: Mapped[TrainingSession] = relationship(back_populates="measurements")
+
+
+# ---------- analysis ----------
+
+class ModelRun(TimestampMixin, Base):
+    """A model fit for one athlete; doubles as the worker's job queue.
+    The newest finished run is what the app shows."""
+    __tablename__ = "model_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)  # queued, running, done, failed
+    input_hash: Mapped[str] = mapped_column(String(64), default="")
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[dict | None] = mapped_column(JSON)

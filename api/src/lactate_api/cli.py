@@ -1,0 +1,115 @@
+"""Admin commands (run inside the API container):
+
+    lactate-admin migrate
+    lactate-admin create-user --email a@b.c --name "Name" [--admin]   (password from stdin or prompt)
+    lactate-admin set-password --email a@b.c
+    lactate-admin import-sheet --email a@b.c --source <xlsx path or Google Sheets link> [--replace]
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import sys
+from pathlib import Path
+
+from sqlalchemy import delete, select
+
+from .db import get_sessionmaker
+from .models import Cycle, TrainingSession, User
+from .schemas import SessionIn
+from .security import hash_password, password_problem
+from .service import apply_session, enqueue_fit
+from .settings import get_settings
+
+
+def _password() -> str:
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\n")
+    first = getpass.getpass("Password: ")
+    if getpass.getpass("Again: ") != first:
+        raise SystemExit("Passwords differ.")
+    return first
+
+
+def migrate(url: str | None = None) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    here = Path(__file__).parent / "migrations"
+    cfg = Config(str(here / "alembic.ini"))
+    cfg.set_main_option("script_location", str(here))
+    cfg.set_main_option("sqlalchemy.url", url or get_settings().database_url)
+    command.upgrade(cfg, "head")
+
+
+def _user(db, email: str) -> User:
+    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None:
+        raise SystemExit(f"No user {email}.")
+    return user
+
+
+def import_sheet(db, user: User, source: str, replace: bool) -> int:
+    from lactate_analysis import cycles as engine_cycles, ingest, records
+
+    path = ingest.resolve_source(source)
+    sessions = records.sessions_from_frame(ingest.load(path))
+    cycle_defs = engine_cycles.load_from_workbook(path) or []
+    if replace:
+        db.execute(delete(TrainingSession).where(TrainingSession.athlete_id == user.id))
+        db.execute(delete(Cycle).where(Cycle.athlete_id == user.id))
+        db.flush()
+    for record in sessions:
+        apply_session(db, user.id, SessionIn.model_validate(record), source="import")
+    for c in cycle_defs:
+        end = None if c["end_date"].year > 2200 else c["end_date"].date()
+        db.add(Cycle(athlete_id=user.id, label=c["label"], start_date=c["start_date"].date(), end_date=end))
+    enqueue_fit(db, user.id)
+    return len(sessions)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="lactate-admin")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("migrate")
+    p = sub.add_parser("create-user")
+    p.add_argument("--email", required=True)
+    p.add_argument("--name", default="")
+    p.add_argument("--admin", action="store_true")
+    p = sub.add_parser("set-password")
+    p.add_argument("--email", required=True)
+    p = sub.add_parser("import-sheet")
+    p.add_argument("--email", required=True)
+    p.add_argument("--source", required=True)
+    p.add_argument("--replace", action="store_true", help="delete the user's sessions and cycles first")
+    args = parser.parse_args(argv)
+
+    url = get_settings().database_url
+    if args.cmd == "migrate":
+        migrate(url)
+        print("Database is up to date.")
+        return 0
+    with get_sessionmaker(url)() as db:
+        if args.cmd == "create-user":
+            password = _password()
+            if problem := password_problem(password):
+                raise SystemExit(problem)
+            db.add(User(email=args.email.strip().lower(), display_name=args.name, is_admin=args.admin,
+                        password_hash=hash_password(password)))
+            print(f"Created {args.email}.")
+        elif args.cmd == "set-password":
+            user = _user(db, args.email)
+            password = _password()
+            if problem := password_problem(password):
+                raise SystemExit(problem)
+            user.password_hash = hash_password(password)
+            print("Password changed.")
+        elif args.cmd == "import-sheet":
+            n = import_sheet(db, _user(db, args.email), args.source, args.replace)
+            print(f"Imported {n} sessions; a model fit is queued.")
+        db.commit()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

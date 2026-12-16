@@ -3,8 +3,12 @@ __pycache__/
 *.pyc
 *.egg-info/
 .pytest_cache/
-output/*
-!output/.gitkeep
-data/*.xlsx
+engine/output/*
+!engine/output/.gitkeep
+engine/data/*.xlsx
 .env
 site/
+node_modules/
+web/dist/
+*.local.mjs
+*.db
