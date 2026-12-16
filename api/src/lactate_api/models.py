@@ -231,3 +231,17 @@ class ModelRun(TimestampMixin, Base):
     heartbeat_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str] = mapped_column(Text, default="")
     summary: Mapped[dict | None] = mapped_column(JSON)
+
+
+class ResearchSession(Base):
+    """A session donated for research when its owner deleted the account (opt-in).
+    Not linked to any account: no name, e-mail, exact date, notes or Strava ID; only the month
+    and the order within the donor's sessions. donor_id is random, only groups one donor's sessions."""
+    __tablename__ = "research_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    donor_id: Mapped[str] = mapped_column(String(36), index=True)
+    sequence: Mapped[int] = mapped_column(Integer)
+    month: Mapped[str] = mapped_column(String(7))  # YYYY-MM
+    data: Mapped[dict] = mapped_column(JSON)
+

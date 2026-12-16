@@ -101,3 +101,25 @@ def test_coach_request_needs_acceptance(make_user, client_for, outbox):
     assert c.post(f"/api/coaching/links/{link_id}/accept").status_code == 404  # nor the coach
     assert a.post(f"/api/coaching/links/{link_id}/accept").status_code == 200
     assert c.get(f"/api/athletes/{athlete.id}/sessions").status_code == 200
+
+
+def test_delete_with_research_donation(make_user, client_for, db):
+    from lactate_api.models import ResearchSession
+
+    user = make_user("a@example.com")
+    c = client_for(user)
+    body = session_body()
+    body.update(notes="felt great", strava_activity_id="123456")
+    assert c.post(f"/api/athletes/{user.id}/sessions", json=body).status_code == 201
+    other = make_user("b@example.com")
+    client_for(other).post("/api/auth/delete-account", json={"password": PASSWORD})  # no donation
+    assert c.post("/api/auth/delete-account", json={"password": PASSWORD, "donateForResearch": True}).status_code == 200
+    db.expire_all()
+    rows = db.scalars(select(ResearchSession)).all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.sequence == 1 and len(row.month) == 7
+    assert not {"date", "notes", "strava_activity_id", "id", "source"} & set(row.data)
+    assert row.data["reps"] and row.data["measurements"]
+    assert "a@example.com" not in str(row.data) and "felt great" not in str(row.data)
+    assert db.scalar(select(User).where(User.email == "a@example.com")) is None

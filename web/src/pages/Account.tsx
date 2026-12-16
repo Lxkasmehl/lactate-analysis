@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
-import { Button, Card, ErrorText, Field, Input, Muted, Note, Section, Select } from "../components/ui";
+import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, Section, Select } from "../components/ui";
 import type { Theme } from "../theme";
 
 export function Account({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
@@ -59,13 +59,14 @@ function Profile({ user, theme, setTheme }: { user: User; theme: Theme; setTheme
 function YourData() {
   const setUser = useSetUser();
   const [password, setPassword] = useState("");
+  const [donate, setDonate] = useState(false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   async function remove(e: FormEvent) {
     e.preventDefault();
     setError("");
     try {
-      await api("/api/auth/delete-account", { method: "POST", json: { password } });
+      await api("/api/auth/delete-account", { method: "POST", json: { password, donateForResearch: donate } });
       setUser(null);
     } catch (err) {
       setError((err as Error).message);
@@ -83,6 +84,8 @@ function YourData() {
         <Note>Deletes your account, all sessions, analyses and coach connections at once. This can't be undone; download your data first if you want to keep it.</Note>
         {!open ? <Button variant="danger" onClick={() => setOpen(true)}>Delete account…</Button> : (
           <form onSubmit={remove} className="flex flex-wrap items-end gap-2">
+            <Check className="w-full self-start text-ink-2" checked={donate} onChange={(e) => setDonate(e.target.checked)}
+              label="Keep my sessions anonymously for research (optional): reps, paces, heart rate, lactate and conditions, with only the month instead of the date. Nothing that names you." />
             <input type="email" autoComplete="username" hidden readOnly />
             <Field label="Your password to confirm" className="flex-1"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
             <Button type="submit" variant="danger">Delete everything</Button>

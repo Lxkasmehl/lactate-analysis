@@ -20,7 +20,7 @@ export function Footer() {
   return (
     <footer className="mt-10 flex gap-4 text-xs text-ink-3">
       <Link to="/privacy" className="hover:text-ink">Privacy</Link>
-      <Link to="/imprint" className="hover:text-ink">Imprint</Link>
+      <Link to="/imprint" className="hover:text-ink">Contact</Link>
     </footer>
   );
 }

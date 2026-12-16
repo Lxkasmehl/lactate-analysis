@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import mail
 from .deps import SESSION_COOKIE, _aware, current_user, db_dep, settings_dep
-from .models import AuthSession, CoachLink, Cycle, EmailToken, LoginAttempt, ModelRun, Passkey, Shoe, User
+from .models import AuthSession, CoachLink, Cycle, EmailToken, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, User
 from .routes_auth import _check_rate_limit, _fail, client_ip, start_session, user_json
 from .security import hash_password, new_token, password_problem, token_hash, verify_password
 from .service import load_sessions, session_record
@@ -202,14 +203,32 @@ def export(user: User = Depends(current_user), db: Session = Depends(db_dep)):
 
 class DeleteIn(BaseModel):
     password: str = Field(max_length=256)
+    donateForResearch: bool = False
+
+
+# Kept in a research copy: what a session says about training and lactate, nothing about who or when exactly.
+RESEARCH_DROP = ("id", "date", "strava_activity_id", "notes", "source")
+
+
+def donate(db: Session, user: User) -> int:
+    donor = str(uuid.uuid4())
+    sessions = load_sessions(db, user.id)
+    for i, ts in enumerate(sorted(sessions, key=lambda t: (t.date, t.period)), start=1):
+        record = session_record(ts)
+        db.add(ResearchSession(donor_id=donor, sequence=i, month=record["date"][:7],
+                               data={k: v for k, v in record.items() if k not in RESEARCH_DROP}))
+    return len(sessions)
 
 
 @router.post("/auth/delete-account")
 def delete_account(body: DeleteIn, request: Request, response: Response, user: User = Depends(current_user),
                    db: Session = Depends(db_dep)):
-    """Deletes the account and everything that belongs to it (sessions, analyses, coach links)."""
+    """Deletes the account and everything that belongs to it (sessions, analyses, coach links).
+    With donateForResearch, an anonymous copy of the sessions is kept first (see ResearchSession)."""
     if not verify_password(user.password_hash, body.password):
         raise _fail(db, client_ip(request), "The password is wrong.")
+    if body.donateForResearch:
+        donate(db, user)
     db.delete(user)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}

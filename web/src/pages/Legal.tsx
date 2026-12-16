@@ -25,14 +25,15 @@ function Contact({ op }: { op: Operator }) {
 
 export function Imprint() {
   const { data, isLoading } = useConfig();
-  if (isLoading) return <Page title="Imprint"><Spinner /></Page>;
+  const full = (data?.operator?.address.length ?? 0) > 0;
+  if (isLoading) return <Page title="Contact"><Spinner /></Page>;
   return (
-    <Page title="Imprint">
+    <Page title={full ? "Imprint" : "Contact"}>
       {data?.operator ? (
         <>
-          <p>Information according to § 5 DDG (German Digital Services Act):</p>
+          {full && <p>Information according to § 5 DDG (German Digital Services Act):</p>}
           <Contact op={data.operator} />
-          <p>Responsible for the content according to § 18 (2) MStV: {data.operator.name}, address as above.</p>
+          {full && <p>Responsible for the content according to § 18 (2) MStV: {data.operator.name}, address as above.</p>}
           <p>This is a private, non-commercial project. The source code is public at{" "}
             <a className="text-accent" href="https://github.com/Lxkasmehl/lactate-analysis">github.com/Lxkasmehl/lactate-analysis</a>.</p>
         </>
@@ -58,6 +59,7 @@ export function Privacy() {
         <li><strong>Your account:</strong> e-mail address, name, unit preference, password (only as a salted Argon2 hash), passkeys (only the public key). Needed to run your account (Art. 6 (1) (b) GDPR).</li>
         <li><strong>Your training data:</strong> workouts, reps, times, rest, heart rate, lactate values, conditions (surface, temperature, humidity), shoes and notes you enter or send, and the analyses computed from them. Lactate and heart rate are health data. We store and analyze them only with your explicit consent (Art. 9 (2) (a) GDPR), which you give in the app and can withdraw at any time by deleting your account.</li>
         <li><strong>Coach connections:</strong> who coaches whom. A coach can read your data only after you invited them or accepted their request, and only until you end the connection. Coaches can't change your data.</li>
+        <li><strong>Research (only if you choose it):</strong> when you delete your account, you can let us keep your sessions anonymously for research on lactate and training. The copy holds reps, paces, rest, heart rate, lactate, conditions and shoe model, with only the month instead of the date and under a random number. Your name, e-mail, exact dates, notes and Strava IDs are not kept, and the copy can't be linked back to your account. Anonymous data is no longer personal data (Recital 26 GDPR); since nobody can tell which copy is yours, it can't be deleted on request later.</li>
         <li><strong>Security:</strong> a sign-in cookie (only its hash is stored on the server, valid for up to 90 days or until you sign out), the IP address of failed sign-ins and sign-up attempts for 15 minutes to stop password guessing (Art. 6 (1) (f) GDPR), and single-use links from our e-mails (only their hash).</li>
       </ul>
       <p>The analysis runs on our own server. Your data is never sold, never used for advertising and never shared with anyone except the coaches you approve. There is no tracking, no analytics and no advertising. The app uses only the cookies it needs to keep you signed in; your theme choice is kept in your browser's local storage.</p>
@@ -70,7 +72,7 @@ export function Privacy() {
       </ul>
 
       <h2>How long</h2>
-      <p>As long as your account exists. When you delete your account in the app, your account, training data, analyses and coach connections are deleted at once (backups as described above).</p>
+      <p>As long as your account exists. When you delete your account in the app, your account, training data, analyses and coach connections are deleted at once (backups as described above), except the anonymous research copy if you chose it.</p>
 
       <h2>Your rights</h2>
       <p>You can get a copy of all your data (Account → Download my data, as JSON), correct it in the app, and delete your account and all data (Account → Delete account). You also have the right to restriction of processing and to object, and to withdraw your consent at any time without affecting what was done before. For anything else write to {op ? <a className="text-accent" href={`mailto:${op.email}`}>{op.email}</a> : "the operator"}. You may also complain to a data protection supervisory authority.</p>

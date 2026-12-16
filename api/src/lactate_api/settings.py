@@ -38,11 +38,12 @@ class Settings:
 
     @property
     def operator_configured(self) -> bool:
-        return bool(self.operator_name and self.operator_address and self.operator_email)
+        # The postal address is optional: without it the imprint page only shows name and e-mail.
+        return bool(self.operator_name and self.operator_email)
 
     @property
     def registration_open(self) -> bool:
-        """Strangers may sign up only when confirmation mails work and the imprint is complete."""
+        """Strangers may sign up only when confirmation mails work and an operator contact is set."""
         return self.registration_enabled and self.mail_configured and self.operator_configured
 
     @property
