@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Button, Card, ErrorText, Field, Input, Muted, Note, Section, Spinner } from "../components/ui";
+import { Button, Card, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Spinner } from "../components/ui";
 import { pace } from "../format";
 
 interface LinkItem { id: string; status: "pending" | "active"; name: string; email: string; since: string }
@@ -26,14 +26,13 @@ export function Coaching() {
   const { data, isLoading } = useQuery({ queryKey: ["overview"], queryFn: () => api<{ athletes: OverviewAthlete[] }>("/api/coaching/overview") });
   return (
     <>
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Athletes</h1>
-      <Note>Athletes who share their analysis with you. You can read everything but change nothing.</Note>
+      <PageHeader title="Athletes" sub="Athletes who share their analysis with you. You can read everything but change nothing." />
       {isLoading ? <Spinner /> : data!.athletes.length === 0 ? (
         <Card className="mb-10 max-w-2xl"><Note className="mb-0">Nobody yet. Ask your athletes to send you an invite link (Account → Coaches), or ask them below.</Note></Card>
       ) : (
         <div className="mb-10 grid gap-3 sm:grid-cols-2">
           {data!.athletes.map((a) => (
-            <Link key={a.id} to={`/athletes/${a.id}`} className="rounded-xl border border-line bg-card p-4 hover:border-accent">
+            <Link key={a.id} to={`/athletes/${a.id}`} className="rounded-lg border border-line bg-card p-4 transition hover:border-accent">
               <div className="mb-1 font-semibold">{a.name}</div>
               {a.current ? (
                 <div className="mb-1 text-sm tabular-nums">

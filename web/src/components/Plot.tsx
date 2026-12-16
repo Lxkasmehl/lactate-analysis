@@ -19,11 +19,11 @@ export function Plot({ build, label, height }: { build: (c: Colors) => { data: D
       if (cancelled || !ref.current) return;
       const c = chartColors();
       const { data, layout } = build(c);
-      const axis = { gridcolor: c.grid, linecolor: c.axis, zeroline: false, tickfont: { color: c.ink2 }, title: { font: { color: c.ink2 } } };
+      const axis = { gridcolor: c.grid, linecolor: c.grid, zeroline: false, tickfont: { color: c.ink2, size: 11 }, title: { font: { color: c.ink2, size: 11.5 } } };
       const full: Partial<Layout> = {
-        height, paper_bgcolor: c.card, plot_bgcolor: c.card, font: { family: "inherit", color: c.ink, size: 12 },
-        hoverlabel: { bgcolor: c.card, bordercolor: c.axis, font: { color: c.ink } },
-        legend: { font: { color: c.ink2 } },
+        height, paper_bgcolor: c.card, plot_bgcolor: c.card, font: { family: '"Inter Variable", -apple-system, sans-serif', color: c.ink, size: 12 },
+        hoverlabel: { bgcolor: c.card, bordercolor: c.axis, font: { color: c.ink, size: 12 } },
+        legend: { font: { color: c.ink2, size: 11.5 } },
         ...layout,
         xaxis: { ...axis, ...layout.xaxis, title: { ...axis.title, ...(layout.xaxis?.title as object) } },
         yaxis: { ...axis, ...layout.yaxis, title: { ...axis.title, ...(layout.yaxis?.title as object) } },
@@ -33,5 +33,21 @@ export function Plot({ build, label, height }: { build: (c: Colors) => { data: D
     });
     return () => { cancelled = true; };
   }, [build, height, theme]);
-  return <div ref={ref} role="img" aria-label={label} style={{ minHeight: height }} />;
+  // Follow the container's width (sidebar, grid columns), not only window resizes.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let last = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - last) < 2) return;
+      last = el.clientWidth;
+      loadPlotly().then((mod) => {
+        const Plotly = (mod as unknown as { default?: typeof mod }).default ?? mod;
+        if (el.isConnected && (el as unknown as { data?: unknown }).data) Plotly.Plots.resize(el);
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return <div ref={ref} role="img" aria-label={label} className="w-full min-w-0 overflow-hidden" style={{ minHeight: height }} />;
 }

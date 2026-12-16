@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
-import { kmh, mmss, mph, pace, paceAlt, unit } from "../format";
+import { kmh, mmss, mph, pace, paceAlt, perUnit, unit } from "../format";
 import { ENVIRONMENTS, outdoorEquivalentIncline, plan, type Environment, type PlanOptions, type PlanRow } from "../planner";
 import type { Summary } from "../types";
-import { Card, Check, Field, Input, Muted, Note, Select, TableWrap } from "../components/ui";
+import { Check, Explain, Field, Input, Muted, Panel, Select, Stat, TableWrap } from "../components/ui";
 
 const num = (v: string) => {
   const n = parseFloat(v.replace(",", "."));
   return Number.isFinite(n) ? n : null;
 };
 
-export function PlannerCard({ s }: { s: Summary }) {
+export function PlannerView({ s }: { s: Summary }) {
   const P = s.fitness.planner;
   const HR = s.heart_rate?.planner ?? null;
   const [form, setForm] = useState({ workout: "3x10min/60s", lactate: "2.0", env: "Track" as Environment, incline: "1",
@@ -33,58 +33,78 @@ export function PlannerCard({ s }: { s: Summary }) {
   }, [form, P, HR]);
 
   return (
-    <Card className="mb-12">
-      <h2 id="planner" className="mb-2 scroll-mt-20 text-xl font-semibold tracking-tight">Plan a workout</h2>
-      <Note>
-        Describe the session and the target lactate; you get a pace (and treadmill speed) per rep. Later reps follow what
-        your own data shows for lactate over a session at the same pace: slower if it tends to climb, the same or faster if
-        it tends to hold or fall. Formats: <code>3x10min/60s</code>, <code>5x1000m/60s</code>,{" "}
-        <code>4x1600m/60s + 4x400m/30s</code>, <code>2x3km/90s</code>, <code>6x1mi/1min</code>.
-      </Note>
-      <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-4 gap-y-3">
-        <Field label="Workout" className="col-span-full">
-          <Input value={form.workout} onChange={(e) => set("workout", e.target.value)} autoComplete="off" spellCheck={false} />
-        </Field>
-        <Field label="Target lactate (mmol/L)">
-          <Input type="number" step="0.1" min="1.2" max="6" value={form.lactate} onChange={(e) => set("lactate", e.target.value)} />
-        </Field>
-        <Field label="Where">
-          <Select value={form.env} onChange={(e) => set("env", e.target.value as Environment)}>
-            {ENVIRONMENTS.map((env) => <option key={env}>{env}</option>)}
-          </Select>
-        </Field>
-        {treadmill && (
-          <Field label="Treadmill incline (%)">
-            <Input type="number" step="0.5" min="0" max="10" value={form.incline} onChange={(e) => set("incline", e.target.value)} />
+    <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
+      <Panel title="Workout" className="lg:sticky lg:top-6">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+          <Field label="Workout" className="col-span-2">
+            <Input value={form.workout} onChange={(e) => set("workout", e.target.value)} autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
           </Field>
-        )}
-        {!indoor && (
-          <>
-            <Field label="Temperature (°C)">
-              <Input type="number" step="1" value={form.temperature} onChange={(e) => set("temperature", e.target.value)} />
+          <div className="col-span-2 -mt-1 flex flex-wrap gap-1">
+            {EXAMPLES.map((w) => (
+              <button key={w} type="button" onClick={() => set("workout", w)}
+                className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${form.workout === w ? "border-accent text-accent" : "border-line text-ink-3 hover:text-ink"}`}>{w}</button>
+            ))}
+          </div>
+          <Field label="Target lactate (mmol/L)" className="col-span-2">
+            <div className="flex gap-1">
+              {["1.5", "2.0", "2.5", "3.0"].map((v) => (
+                <button key={v} type="button" onClick={() => set("lactate", v)}
+                  className={`min-w-10 flex-1 rounded-md border py-1.5 text-[13px] tabular-nums ${form.lactate === v ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover"}`}>{v}</button>
+              ))}
+              <Input type="number" step="0.1" min="1.2" max="6" value={form.lactate} onChange={(e) => set("lactate", e.target.value)} className="!w-16 shrink-0" aria-label="Other target lactate" />
+            </div>
+          </Field>
+          <Field label="Where">
+            <Select value={form.env} onChange={(e) => set("env", e.target.value as Environment)}>
+              {ENVIRONMENTS.map((env) => <option key={env}>{env}</option>)}
+            </Select>
+          </Field>
+          <Field label="Shoe">
+            <Select value={form.shoe} onChange={(e) => set("shoe", e.target.value)}>
+              <option value="">Typical shoe</option>
+              {P.shoe_names.map((n) => <option key={n}>{n}</option>)}
+            </Select>
+          </Field>
+          {treadmill && (
+            <Field label="Incline (%)">
+              <Input type="number" step="0.5" min="0" max="10" value={form.incline} onChange={(e) => set("incline", e.target.value)} />
             </Field>
-            <Field label="Humidity (%, optional)">
-              <Input type="number" step="5" min="0" max="100" placeholder="–" value={form.humidity} onChange={(e) => set("humidity", e.target.value)} />
-            </Field>
-          </>
+          )}
+          {!indoor && (
+            <>
+              <Field label="Temperature (°C)">
+                <Input type="number" step="1" value={form.temperature} onChange={(e) => set("temperature", e.target.value)} />
+              </Field>
+              <Field label="Humidity (%)">
+                <Input type="number" step="5" min="0" max="100" placeholder="optional" value={form.humidity} onChange={(e) => set("humidity", e.target.value)} />
+              </Field>
+            </>
+          )}
+          <Check className="col-span-2 self-start pb-0" label="Jogging rest" checked={form.jogRest} onChange={(e) => set("jogRest", e.target.checked)} />
+          <Check className="col-span-2 self-start pb-0" label="Second session today" checked={form.secondSession} onChange={(e) => set("secondSession", e.target.checked)} />
+        </div>
+      </Panel>
+      <div className="min-w-0">
+        {"error" in result ? (
+          <Panel><p className="text-sm text-warn">{result.error}</p></Panel>
+        ) : (
+          <PlanTable rows={result.rows} treadmill={treadmill} incline={num(form.incline) ?? 0} outdoorIncline={treadmill ? outdoorEquivalentIncline(P) : null} />
         )}
-        <Field label="Shoe">
-          <Select value={form.shoe} onChange={(e) => set("shoe", e.target.value)}>
-            <option value="">Typical shoe</option>
-            {P.shoe_names.map((n) => <option key={n}>{n}</option>)}
-          </Select>
-        </Field>
-        <Check label="Jogging rest" checked={form.jogRest} onChange={(e) => set("jogRest", e.target.checked)} />
-        <Check label="Second session today" checked={form.secondSession} onChange={(e) => set("secondSession", e.target.checked)} />
+        <Explain className="mt-4" title="How the planner works">
+          <p>
+            Describe the session and the target lactate; you get a pace (and treadmill speed) per rep. Later reps follow what
+            your own data shows for lactate over a session at the same pace: slower if it tends to climb, the same or faster if
+            it tends to hold or fall. Formats: <code>3x10min/60s</code>, <code>5x1000m/60s</code>,{" "}
+            <code>4x1600m/60s + 4x400m/30s</code>, <code>2x3km/90s</code>, <code>6x1mi/1min</code>.
+          </p>
+          <p>The ranges are 80% certainty: on a normal day you land inside them; sleep, fatigue and the day's form move you around within them.</p>
+        </Explain>
       </div>
-      {"error" in result ? (
-        <p className="text-sm text-warn">{result.error}</p>
-      ) : (
-        <PlanTable rows={result.rows} treadmill={treadmill} incline={num(form.incline) ?? 0} outdoorIncline={treadmill ? outdoorEquivalentIncline(P) : null} />
-      )}
-    </Card>
+    </div>
   );
 }
+
+const EXAMPLES = ["3x10min/60s", "5x1000m/60s", "4x1600m/60s + 4x400m/30s", "2x3km/90s"];
 
 function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow[]; treadmill: boolean; incline: number; outdoorIncline: number | null }) {
   const avg = rows.reduce((a, r) => a + r.pace.med, 0) / rows.length;
@@ -93,7 +113,7 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
     r.rep.timeS != null ? `${mmss(r.rep.timeS)} min` : r.rep.distM! >= 1000 ? `${(r.rep.distM! / 1000).toFixed(2).replace(/\.?0+$/, "")} km` : `${Math.round(r.rep.distM!)} m`;
   const timed = rows[0].rep.timeS != null;
   return (
-    <>
+    <Panel title="Plan" aside={`${rows.length} reps`}>
       <div className="mb-4 flex flex-wrap gap-x-10 gap-y-3">
         <Stat label="Average target" value={pace(avg)} sub={`${paceAlt(avg)}${treadmill ? ` · ${kmh(avg)} km/h · ${mph(avg)} mph at ${incline}%` : ""}`} />
         {hrs && (
@@ -117,7 +137,7 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>{repLabel(r)} <Muted>/ {Math.round(r.rep.rest)} s</Muted></td>
-                <td className="num">{pace(r.pace.med)}<br /><Muted>{mmss(r.pace.lo)}–{mmss(r.pace.hi)}</Muted></td>
+                <td className="num"><span className="font-medium">{pace(r.pace.med)}</span><br /><Muted>{mmss(perUnit(r.pace.lo))}–{mmss(perUnit(r.pace.hi))}</Muted></td>
                 <td className="num">{paceAlt(r.pace.med)}</td>
                 {treadmill && <td className="num">{kmh(r.pace.med)} km/h<br /><Muted>{mph(r.pace.med)} mph</Muted></td>}
                 <td className="num">{r.rep.timeS != null ? `${((r.rep.timeS / r.pace.med) * 1000).toFixed(0)} m` : mmss(r.time)}</td>
@@ -127,16 +147,6 @@ function PlanTable({ rows, treadmill, incline, outdoorIncline }: { rows: PlanRow
           </tbody>
         </table>
       </TableWrap>
-    </>
-  );
-}
-
-export function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div>
-      <div className="text-xs text-ink-2">{label}</div>
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      {sub && <div className="text-xs text-ink-3 tabular-nums">{sub}</div>}
-    </div>
+    </Panel>
   );
 }

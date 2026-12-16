@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -20,6 +21,9 @@
   --warn: #9a5b00;
   --good: #006c10;
   --accent: #257de0;
+  --hover: rgba(11, 11, 11, 0.045);
+  --active: rgba(37, 125, 224, 0.1);
+  --sidebar: #f3f3f3;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -37,6 +41,9 @@
   --warn: #e0a347;
   --good: #53c556;
   --accent: #338ced;
+  --hover: rgba(255, 255, 255, 0.05);
+  --active: rgba(51, 140, 237, 0.16);
+  --sidebar: #111111;
 }
 
 @theme inline {
@@ -51,19 +58,34 @@
   --color-warn: var(--warn);
   --color-good: var(--good);
   --color-accent: var(--accent);
-  --font-sans: -apple-system, "Segoe UI", "Inter", Arial, sans-serif;
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-sidebar: var(--sidebar);
+  --color-grid: var(--grid);
+  --font-sans: "Inter Variable", -apple-system, "Segoe UI", Arial, sans-serif;
 }
 
 body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
+  font-size: 14px;
   line-height: 1.5;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
 }
 
-table.data { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-table.data th, table.data td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-table.data th { color: var(--ink-2); font-weight: 600; font-size: 0.78rem; }
+/* Pages fade in briefly; nothing else moves. */
+@keyframes enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.page-enter { animation: enter 160ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .page-enter { animation: none; } }
+
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.data th, table.data td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.data th { color: var(--ink-3); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+table.data tbody tr:hover { background: var(--hover); }
+table.data tr.link { cursor: pointer; }
 table.data .num { text-align: right; white-space: nowrap; }
+table.data th:first-child, table.data td:first-child { padding-left: 1rem; }
+table.data th:last-child, table.data td:last-child { padding-right: 1rem; }
 code { font-size: 0.85em; background: var(--grid); padding: 0.05rem 0.3rem; border-radius: 4px; }

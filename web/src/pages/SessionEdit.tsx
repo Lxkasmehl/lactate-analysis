@@ -1,15 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Check as CheckIcon, Plus, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { pace, parseTime } from "../format";
+import { useScope } from "../data";
+import { mmss, pace, parseTime, perUnit, unit } from "../format";
 import { emptyForm, emptyRow, formFromRecord, recordFromForm, REST_TYPES, rowsFromWorkout, SURFACES, WORKOUT_TYPES,
   type FormState, type RepRow, type SessionRecord } from "../sessions";
-import { Button, Card, ErrorText, Field, Input, Note, Select, Spinner } from "../components/ui";
+import { Button, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
+
+const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
 
 // Rep rows: a compact 4-column card on phones, one line per rep from "sm" up.
-const REP_GRID = "grid grid-cols-4 gap-x-2 gap-y-1 sm:grid-cols-[3rem_6rem_5.5rem_4.5rem_4.5rem_5.5rem_4rem_5rem_1.5rem] sm:gap-x-3";
-const CELL = "w-full min-w-0 rounded-md border border-line bg-card px-2 py-1.5 text-sm text-ink tabular-nums outline-none focus:border-accent";
+const REP_GRID = "grid grid-cols-4 gap-x-2 gap-y-1 sm:grid-cols-[2.5rem_5.5rem_5rem_4.5rem_4.5rem_5.5rem_4rem_5rem_1.5rem] sm:gap-x-2.5";
+const CELL = "w-full min-w-0 rounded-md border border-line bg-card px-2 py-1.5 text-[13px] text-ink tabular-nums outline-none focus:border-accent focus:ring-2 focus:ring-[var(--active)]";
+const EXAMPLES = ["4x1600m/60s + 4x400m/30s", "5x1000m/60s", "3x10min/60s", "2x3km/90s", "6x1mi/1min"];
+const STEPS = ["When & where", "Workout", "Times & lactate"] as const;
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -20,22 +26,39 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function SessionEdit({ athleteId }: { athleteId: string }) {
+export function SessionEdit() {
   const { id } = useParams();
-  const isNew = !id || id === "new";
+  const { athleteId } = useScope();
   const { data, isLoading } = useQuery({
     queryKey: ["session", athleteId, id],
     queryFn: () => api<{ session: SessionRecord }>(`/api/athletes/${athleteId}/sessions/${id}`),
-    enabled: !isNew,
+    enabled: !!id,
   });
-  if (!isNew && isLoading) return <Spinner />;
-  return <Editor key={id ?? "new"} athleteId={athleteId} id={isNew ? null : id!} initial={isNew ? emptyForm() : formFromRecord(data!.session)} />;
+  if (id && isLoading) return <Skeleton className="h-96" />;
+  return <Editor key={id ?? "new"} id={id ?? null} initial={id ? formFromRecord(data!.session) : emptyForm()} />;
 }
 
-function Editor({ athleteId, id, initial }: { athleteId: string; id: string | null; initial: FormState }) {
+/** Small choice buttons: one value of a short list. */
+function Chips<T extends string>({ options, value, onChange, label }: { options: readonly T[]; value: T; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map((o) => (
+        <button key={o} type="button" role="radio" aria-checked={value === o} onClick={() => onChange(o)}
+          className={cx("rounded-md border px-2.5 py-1 text-[13px] transition", value === o ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover")}>
+          {o}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Editor({ id, initial }: { id: string | null; initial: FormState }) {
+  const { athleteId } = useScope();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [f, setF] = useState<FormState>(initial);
+  // Editing an existing session starts where the numbers are.
+  const [step, setStep] = useState(id ? 2 : 0);
   const [workoutText, setWorkoutText] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
   const { data: shoes } = useQuery({
@@ -46,30 +69,37 @@ function Editor({ athleteId, id, initial }: { athleteId: string; id: string | nu
   const setRep = (key: number, patch: Partial<RepRow>) => setF((s) => ({ ...s, reps: s.reps.map((r) => (r.key === key ? { ...r, ...patch } : r)) }));
   const restType = f.reps[f.reps.length - 1]?.restType ?? "Stand";
 
-  const done = () => {
+  const done = (savedId?: string) => {
     qc.invalidateQueries({ queryKey: ["sessions", athleteId] });
     qc.invalidateQueries({ queryKey: ["analysis", athleteId] });
-    navigate("/sessions");
+    qc.invalidateQueries({ queryKey: ["session", athleteId] });
+    navigate(savedId ? `/sessions/${savedId}` : "/sessions");
   };
   const save = useMutation({
     mutationFn: (record: SessionRecord) =>
-      api(id ? `/api/athletes/${athleteId}/sessions/${id}` : `/api/athletes/${athleteId}/sessions`, { method: id ? "PUT" : "POST", json: record }),
-    onSuccess: done,
+      api<{ session: SessionRecord }>(id ? `/api/athletes/${athleteId}/sessions/${id}` : `/api/athletes/${athleteId}/sessions`, { method: id ? "PUT" : "POST", json: record }),
+    onSuccess: (r) => done(r.session?.id ?? id ?? undefined),
     onError: (e: Error) => setProblems([e.message]),
   });
   const remove = useMutation({
     mutationFn: () => api(`/api/athletes/${athleteId}/sessions/${id}`, { method: "DELETE" }),
-    onSuccess: done,
+    onSuccess: () => {
+      // Drop it from the cached list at once, so the list doesn't show it until the refetch lands.
+      qc.setQueryData<{ sessions: SessionRecord[] }>(["sessions", athleteId], (old) => old && { sessions: old.sessions.filter((x) => x.id !== id) });
+      done();
+    },
   });
 
-  function fillFromWorkout() {
+  function fillFromWorkout(text = workoutText) {
     try {
-      const rows = rowsFromWorkout(workoutText, restType);
-      if (f.reps.some((r) => r.time || r.lactate) && !confirm("Replace the reps below?")) return;
+      const rows = rowsFromWorkout(text, restType);
+      if (f.reps.some((r) => r.time || r.lactate) && !confirm("Replace the reps you entered?")) return false;
       set("reps", rows);
       setProblems([]);
+      return true;
     } catch (e) {
       setProblems([(e as Error).message]);
+      return false;
     }
   }
 
@@ -80,76 +110,105 @@ function Editor({ athleteId, id, initial }: { athleteId: string; id: string | nu
   }
 
   const treadmill = f.surface === "Treadmill";
+  const canNext = step === 0 ? !!f.date : step === 1 ? f.reps.length > 0 || !!workoutText.trim() : true;
   return (
     <>
-      <h1 className="mb-4 text-2xl font-semibold tracking-tight">{id ? "Edit session" : "New session"}</h1>
-      <Card className="mb-6">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-4 gap-y-3">
-          <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
-          <Field label="Time of day">
-            <Select value={f.period} onChange={(e) => set("period", e.target.value as "AM" | "PM")}>
-              <option value="AM">AM</option><option value="PM">PM</option>
-            </Select>
-          </Field>
-          <Field label="Workout type">
-            <Select value={f.workoutType} onChange={(e) => set("workoutType", e.target.value)}>
-              <option value="">–</option>
-              {WORKOUT_TYPES.map((t) => <option key={t}>{t}</option>)}
-            </Select>
-          </Field>
-          <Field label="Surface">
-            <Select value={f.surface} onChange={(e) => set("surface", e.target.value)}>
-              {!SURFACES.includes(f.surface) && <option value={f.surface}>{f.surface || "–"}</option>}
-              {SURFACES.map((s) => <option key={s}>{s}</option>)}
-            </Select>
-          </Field>
-          {treadmill ? (
-            <Field label="Incline (%)"><Input type="number" step="0.5" value={f.incline} onChange={(e) => set("incline", e.target.value)} /></Field>
-          ) : (
-            <>
-              <Field label="Temperature (°C)"><Input type="number" step="1" value={f.temperature} onChange={(e) => set("temperature", e.target.value)} /></Field>
-              <Field label="Humidity (%)"><Input type="number" step="1" min="0" max="100" value={f.humidity} onChange={(e) => set("humidity", e.target.value)} /></Field>
-            </>
-          )}
-          <Field label="Shoe">
-            <Input list="shoe-list" value={f.shoe} onChange={(e) => set("shoe", e.target.value)} placeholder="model, e.g. Vaporfly 3" />
-            <datalist id="shoe-list">{shoes?.shoes.filter((s) => !s.retired).map((s) => <option key={s.name} value={s.name} />)}</datalist>
-          </Field>
-          <Field label="Strava activity ID (optional)"><Input inputMode="numeric" value={f.strava} onChange={(e) => set("strava", e.target.value.replace(/\D/g, ""))} /></Field>
-        </div>
-        {f.surface === "Track" && !f.temperature && (
-          <p className="mt-2 text-xs text-ink-3">A track session without a temperature counts as an indoor track.</p>
-        )}
-      </Card>
+      <Link to={id ? `/sessions/${id}` : "/sessions"} className="mb-2 inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink"><ArrowLeft size={13} /> {id ? "Session" : "Sessions"}</Link>
+      <PageHeader title={id ? "Edit session" : "Log a session"} sub={`${f.date} ${f.period}${f.workoutType ? ` · ${f.workoutType}` : ""}${f.surface ? ` · ${f.surface}` : ""}`} />
 
-      <Card className="mb-6">
-        <h2 className="mb-1 text-lg font-semibold">Reps</h2>
-        <Note>
-          Enter every rep you ran, not only the tested ones: the pace of the reps before a measurement matters for the
-          lactate. Start from the workout (<code>4x1600m/60s + 4x400m/30s</code>, <code>3x10min/60s</code>) and fill in the
-          times, or add reps one by one. Lactate goes on the rep it was measured after.
-        </Note>
-        <div className="mb-4 flex flex-wrap items-end gap-2">
-          <Field label="Workout" className="min-w-60 flex-1">
-            <Input value={workoutText} onChange={(e) => setWorkoutText(e.target.value)} placeholder="4x1600m/60s + 4x400m/30s"
-              onKeyDown={(e) => e.key === "Enter" && fillFromWorkout()} spellCheck={false} />
-          </Field>
-          <Button variant="ghost" onClick={fillFromWorkout} disabled={!workoutText.trim()}>Create reps</Button>
-        </div>
-        {f.reps.length > 0 && (
-          <div>
-            <div className={`${REP_GRID} hidden border-b border-line pb-1 text-xs font-semibold text-ink-2 sm:grid`}>
-              <span>#</span><span>Distance (m)</span><span>Time</span><span className="text-right">Pace</span><span>Rest (s)</span>
-              <span>Rest type</span><span>HR</span><span>Lactate</span><span />
+      <ol className="mb-5 grid grid-cols-3 gap-2">
+        {STEPS.map((label, i) => (
+          <li key={label}>
+            <button type="button" onClick={() => (i <= 1 || f.reps.length > 0) && setStep(i)}
+              className={cx("flex w-full items-center gap-2 border-t-2 pt-2 text-left text-[13px] transition",
+                i === step ? "border-accent font-medium text-ink" : i < step ? "border-accent/50 text-ink-2" : "border-line text-ink-3")}>
+              <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-full text-[11px]",
+                i < step ? "bg-accent text-white" : i === step ? "border border-accent text-accent" : "border border-line")}>
+                {i < step ? <CheckIcon size={12} /> : i + 1}
+              </span>
+              <span className="truncate">{label}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      {step === 0 && (
+        <Panel>
+          <div className="grid gap-5">
+            <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+              <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
+              <Field label="Time of day"><Chips label="Time of day" options={["AM", "PM"] as const} value={f.period} onChange={(v) => set("period", v)} /></Field>
+            </div>
+            <Field label="Workout type"><Chips label="Workout type" options={WORKOUT_TYPES} value={f.workoutType} onChange={(v) => set("workoutType", v)} /></Field>
+            <Field label="Where"><Chips label="Surface" options={SURFACES} value={f.surface} onChange={(v) => set("surface", v)} /></Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {treadmill ? (
+                <Field label="Incline (%)"><Input type="number" step="0.5" value={f.incline} onChange={(e) => set("incline", e.target.value)} /></Field>
+              ) : (
+                <>
+                  <Field label="Temperature (°C)"><Input type="number" step="1" value={f.temperature} onChange={(e) => set("temperature", e.target.value)} /></Field>
+                  <Field label="Humidity (%)"><Input type="number" step="1" min="0" max="100" placeholder="optional" value={f.humidity} onChange={(e) => set("humidity", e.target.value)} /></Field>
+                </>
+              )}
+              <Field label="Shoe">
+                <Input list="shoe-list" value={f.shoe} onChange={(e) => set("shoe", e.target.value)} placeholder="e.g. Vaporfly 3" />
+                <datalist id="shoe-list">{shoes?.shoes.filter((s) => !s.retired).map((s) => <option key={s.name} value={s.name} />)}</datalist>
+              </Field>
+              <Field label="Strava activity ID"><Input inputMode="numeric" placeholder="optional" value={f.strava} onChange={(e) => set("strava", e.target.value.replace(/\D/g, ""))} /></Field>
+            </div>
+            {f.surface === "Track" && !f.temperature && <p className="-mt-2 text-xs text-ink-3">A track session without a temperature counts as an indoor track.</p>}
+          </div>
+        </Panel>
+      )}
+
+      {step === 1 && (
+        <Panel>
+          <p className="mb-3 max-w-[70ch] text-[13px] text-ink-2">
+            Type the workout as you ran it; the reps are created from it. Enter every rep, not only the tested ones: the pace of
+            the reps before a measurement matters for the lactate.
+          </p>
+          <div className="mb-2 flex gap-2">
+            <Input value={workoutText} onChange={(e) => setWorkoutText(e.target.value)} placeholder="4x1600m/60s + 4x400m/30s" autoFocus
+              onKeyDown={(e) => e.key === "Enter" && fillFromWorkout()} spellCheck={false} className="font-mono text-[13px]" aria-label="Workout" />
+            <Button onClick={() => fillFromWorkout()}>Create reps</Button>
+          </div>
+          <div className="mb-4 flex flex-wrap gap-1">
+            {EXAMPLES.map((w) => (
+              <button key={w} type="button" onClick={() => { setWorkoutText(w); fillFromWorkout(w); }}
+                className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-ink-3 hover:text-ink">{w}</button>
+            ))}
+          </div>
+          {f.reps.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {f.reps.map((r) => (
+                <span key={r.key} className="rounded-md border border-line bg-page px-2 py-1 text-xs tabular-nums">
+                  <span className="text-ink-3">{r.number}.</span> {r.distance ? `${r.distance} m` : r.time} <span className="text-ink-3">/ {r.rest || 0} s</span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <button type="button" onClick={() => set("reps", [emptyRow(1, restType)])} className="text-[13px] text-accent hover:underline">or enter reps one by one</button>
+          )}
+          <ErrorText>{problems.join(" ")}</ErrorText>
+        </Panel>
+      )}
+
+      {step === 2 && (
+        <div className="grid gap-4">
+          <Panel title="Times and lactate" aside="lactate goes on the rep it was measured after" bodyClass="p-3 sm:p-4">
+            <PacePreview reps={f.reps} />
+            <div className={`${REP_GRID} hidden border-b border-line pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3 sm:grid`}>
+              <span>#</span><span>Distance m</span><span>Time</span><span className="text-right">Pace</span><span>Rest s</span>
+              <span>Rest</span><span>HR</span><span>Lactate</span><span />
             </div>
             {f.reps.map((r) => {
               const t = parseTime(r.time), d = parseFloat(r.distance);
               return (
-                <div key={r.key} className={`${REP_GRID} items-center border-b border-line py-2`}>
+                <div key={r.key} className={`${REP_GRID} items-center border-b border-line py-1.5`}>
                   <Cell label="#"><input className={CELL} inputMode="numeric" value={r.number} onChange={(e) => setRep(r.key, { number: e.target.value })} aria-label="Rep number" /></Cell>
                   <Cell label="Distance (m)"><input className={CELL} inputMode="decimal" value={r.distance} onChange={(e) => setRep(r.key, { distance: e.target.value })} aria-label="Distance in meters" /></Cell>
                   <Cell label="Time"><input className={CELL} placeholder="m:ss" value={r.time} onChange={(e) => setRep(r.key, { time: e.target.value })} aria-label="Time" /></Cell>
-                  <Cell label="Pace"><span className="block text-right text-sm text-ink-3 tabular-nums">{t && d > 0 ? pace((t / d) * 1000) : "–"}</span></Cell>
+                  <Cell label="Pace"><span className="block text-right text-[13px] text-ink-3 tabular-nums">{t && d > 0 ? pace((t / d) * 1000) : "–"}</span></Cell>
                   <Cell label="Rest (s)"><input className={CELL} inputMode="numeric" value={r.rest} onChange={(e) => setRep(r.key, { rest: e.target.value })} aria-label="Rest in seconds" /></Cell>
                   <Cell label="Rest type">
                     <select className={CELL} value={r.restType} onChange={(e) => setRep(r.key, { restType: e.target.value })} aria-label="Rest type">
@@ -157,31 +216,71 @@ function Editor({ athleteId, id, initial }: { athleteId: string; id: string | nu
                     </select>
                   </Cell>
                   <Cell label="HR"><input className={CELL} inputMode="numeric" value={r.hr} onChange={(e) => setRep(r.key, { hr: e.target.value })} aria-label="Average heart rate" /></Cell>
-                  <Cell label="Lactate"><input className={CELL} inputMode="decimal" placeholder="mmol/L" value={r.lactate} onChange={(e) => setRep(r.key, { lactate: e.target.value })} aria-label="Lactate" /></Cell>
-                  <button className="col-span-4 justify-self-end text-xs text-ink-3 hover:text-warn sm:col-span-1 sm:text-base" aria-label="Remove rep" onClick={() => set("reps", f.reps.filter((x) => x.key !== r.key))}>✕<span className="ml-1 sm:hidden">Remove rep</span></button>
+                  <Cell label="Lactate"><input className={cx(CELL, r.lactate && "border-[var(--series-2)] font-semibold")} inputMode="decimal" placeholder="mmol/L" value={r.lactate} onChange={(e) => setRep(r.key, { lactate: e.target.value })} aria-label="Lactate" /></Cell>
+                  <button className="col-span-4 flex items-center justify-end gap-1 text-xs text-ink-3 hover:text-warn sm:col-span-1 sm:justify-center" aria-label="Remove rep"
+                    onClick={() => set("reps", f.reps.filter((x) => x.key !== r.key))}><X size={15} /><span className="sm:hidden">Remove rep</span></button>
                 </div>
               );
             })}
-          </div>
+            <Button variant="ghost" className="mt-3" onClick={() => set("reps", [...f.reps, { ...emptyRow(f.reps.length + 1, restType), distance: f.reps.at(-1)?.distance ?? "", rest: f.reps.at(-1)?.rest ?? "" }])}>
+              <Plus size={14} /> Add rep
+            </Button>
+          </Panel>
+          <Panel title="Notes">
+            <textarea className="min-h-20 w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent" value={f.notes} onChange={(e) => set("notes", e.target.value)} aria-label="Notes" placeholder="How it felt, anything unusual (optional)" />
+          </Panel>
+          {problems.length > 0 && (
+            <ul role="alert" className="list-disc rounded-md border border-line bg-card py-2 pr-3 pl-7 text-[13px] text-warn">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+          )}
+        </div>
+      )}
+
+      <div className="sticky bottom-16 z-10 mt-5 flex flex-wrap items-center gap-2 border-t border-line bg-page/95 py-3 backdrop-blur lg:bottom-0">
+        {step > 0 && <Button variant="ghost" onClick={() => setStep(step - 1)}>Back</Button>}
+        {step < 2 ? (
+          <Button disabled={!canNext} onClick={() => {
+            if (step === 1 && workoutText && !f.reps.length && !fillFromWorkout()) return;
+            setStep(step + 1);
+          }}>Next</Button>
+        ) : (
+          <Button onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving…" : id ? "Save changes" : "Save session"}</Button>
         )}
-        <Button variant="ghost" className="mt-3" onClick={() => {
-          const last = f.reps[f.reps.length - 1];
-          set("reps", [...f.reps, { ...emptyRow(f.reps.reduce((m, r) => Math.max(m, parseInt(r.number) || 0), 0) + 1, restType),
-            distance: last?.distance ?? "", rest: last?.rest ?? "" }]);
-        }}>Add rep</Button>
-      </Card>
-
-      <Card className="mb-6">
-        <Field label="Notes"><textarea className="min-h-20 w-full rounded-lg border border-line bg-card px-3 py-2 text-[0.95rem] text-ink" value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-      </Card>
-
-      {problems.length > 0 && <div className="mb-4">{problems.map((p) => <ErrorText key={p}>{p}</ErrorText>)}</div>}
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
-        <Button variant="ghost" onClick={() => navigate("/sessions")}>Cancel</Button>
         <span className="flex-1" />
-        {id && <Button variant="danger" onClick={() => confirm("Delete this session?") && remove.mutate()}>Delete session</Button>}
+        {id && (
+          <Button variant="danger" onClick={() => confirm("Delete this session? This can't be undone.") && remove.mutate()}><Trash2 size={14} /> Delete</Button>
+        )}
       </div>
     </>
+  );
+}
+
+/** Pace of each rep as bars (faster = taller), lactate values on the measured reps. Updates while typing. */
+function PacePreview({ reps }: { reps: RepRow[] }) {
+  const items = reps.map((r) => {
+    const t = parseTime(r.time), d = parseFloat(r.distance);
+    const lac = parseFloat(r.lactate.replace(",", "."));
+    return { n: r.number, pace: t && d > 0 ? (t / d) * 1000 : null, lactate: Number.isFinite(lac) ? lac : null };
+  });
+  const paces = items.map((i) => i.pace).filter((p): p is number => p != null);
+  if (paces.length < 2) return null;
+  const fast = Math.min(...paces), slow = Math.max(...paces);
+  const span = Math.max(slow - fast, 8);
+  const h = (p: number) => 22 + (58 * (slow + span * 0.15 - p)) / (span * 1.15);
+  return (
+    <div className="mb-4 flex h-[118px] items-end gap-1 overflow-x-auto border-b border-line pb-1" aria-label="Pace per rep">
+      {items.map((it, i) => (
+        <div key={i} className="flex min-w-7 flex-1 flex-col items-center justify-end gap-0.5" title={it.pace ? `Rep ${it.n}: ${pace(it.pace)}` : `Rep ${it.n}`}>
+          {it.lactate != null && <span className="rounded bg-[var(--series-2)] px-1 text-[10px] font-semibold text-white tabular-nums">{it.lactate.toFixed(1)}</span>}
+          {it.pace ? (
+            <>
+              <span className="text-[9.5px] text-ink-3 tabular-nums">{mmss(perUnit(it.pace))}</span>
+              <div className="w-full max-w-9 rounded-t bg-[var(--series-1)]" style={{ height: h(it.pace), opacity: it.lactate != null ? 1 : 0.55 }} />
+            </>
+          ) : <div className="h-1 w-full max-w-9 rounded bg-[var(--grid)]" />}
+          <span className="text-[10px] text-ink-3">{it.n}</span>
+        </div>
+      ))}
+      <span className="sr-only">pace per {unit()}</span>
+    </div>
   );
 }

@@ -3,14 +3,13 @@ import { useState, type FormEvent } from "react";
 import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
-import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, Section, Select } from "../components/ui";
+import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select } from "../components/ui";
 import type { Theme } from "../theme";
 
 export function Account({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
   return (
     <>
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Account</h1>
-      <p className="mb-6 text-sm text-ink-3">Signed in as {user.email}</p>
+      <PageHeader title="Account" sub={`Signed in as ${user.email}`} />
       <Profile user={user} theme={theme} setTheme={setTheme} />
       <CoachesSection />
       <Passkeys />
@@ -185,8 +184,8 @@ export function Consent({ user }: { user: User }) {
     }
   }
   return (
-    <Card className="mb-8 max-w-2xl">
-      <h2 className="mb-2 text-lg font-semibold">Your training data</h2>
+    <Card className="mb-6 max-w-2xl border-accent/40">
+      <h2 className="mb-2 text-base font-semibold">Your training data</h2>
       <Note>
         This app stores your lactate values, heart rate and workouts to analyze them. These count as health data. They are used
         only for your analysis, are visible only to you and to coaches you approve, and are never sold or shared. You can
