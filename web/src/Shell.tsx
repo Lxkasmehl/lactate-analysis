@@ -1,4 +1,5 @@
 import { Activity, BookOpen, Calculator, CircleUser, LayoutDashboard, ListChecks, LogOut, Moon, Plus, Sun, Users } from "lucide-react";
+import { FeedbackProvider } from "./components/Feedback";
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import type { Athlete, User } from "./api";
@@ -32,6 +33,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
   return (
+    <FeedbackProvider email={user.email}>
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_1fr]">
       {/* Sidebar */}
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-sidebar px-3 py-4 lg:flex">
@@ -77,7 +79,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
         </NavLink>
       </header>
 
-      <main className="min-w-0 px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-7 lg:pb-12">
+      <main className="min-w-0 px-4 pt-5 pb-40 sm:px-6 lg:px-8 lg:pt-7 lg:pb-24">
         {viewing && (
           <div className="mx-auto mb-4 flex max-w-6xl items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-[13px]">
             <BookOpen size={15} className="text-ink-3" /> Viewing <strong>{viewing.displayName}</strong>
@@ -98,6 +100,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
         {sections.slice(2).map((s) => <TabLink key={s.label} {...s} />)}
       </nav>
     </div>
+    </FeedbackProvider>
   );
 }
 

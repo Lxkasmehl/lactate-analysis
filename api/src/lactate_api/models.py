@@ -250,3 +250,27 @@ class ResearchSession(Base):
     month: Mapped[str] = mapped_column(String(7))  # YYYY-MM
     data: Mapped[dict] = mapped_column(JSON)
 
+
+
+
+# ---------- feedback ----------
+
+class Feedback(TimestampMixin, Base):
+    """Feedback from the app's feedback button. Kept here (and in the data export); a copy goes to a private
+    GitHub project board as a draft item when LACTATE_GITHUB_TOKEN and LACTATE_FEEDBACK_PROJECT are set.
+    The copy names the user only by a short id, plus name and e-mail if they allowed a reply."""
+    __tablename__ = "feedback"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(Text)
+    expected: Mapped[str] = mapped_column(Text, default="")  # what the user expected instead (results, science)
+    page: Mapped[str] = mapped_column(String(300), default="")
+    panel: Mapped[str] = mapped_column(String(200), default="")
+    client: Mapped[dict | None] = mapped_column(JSON)  # screen size, touch, theme, browser
+    contact_ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    github_item_id: Mapped[str | None] = mapped_column(String(100))
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")

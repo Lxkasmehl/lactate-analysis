@@ -1,4 +1,5 @@
 import { Eye, EyeOff } from "lucide-react";
+import { PanelFeedback } from "./Feedback";
 import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -125,7 +126,10 @@ export function Panel({ title, aside, children, className, bodyClass }: { title?
       {(title || aside) && (
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
           <h2 className="text-[13px] font-semibold">{title}</h2>
-          {aside && <div className="text-xs text-ink-3">{aside}</div>}
+          <div className="flex items-center gap-3">
+            {aside && <div className="text-xs text-ink-3">{aside}</div>}
+            {typeof title === "string" && <PanelFeedback panel={title} />}
+          </div>
         </header>
       )}
       <div className={bodyClass ?? "p-4"}>{children}</div>

@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import routes_account, routes_auth, routes_coach, routes_data, routes_internal
+from . import feedback, routes_account, routes_auth, routes_coach, routes_data, routes_internal
 from .settings import Settings, get_settings
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_internal.router)
     app.include_router(routes_account.router)
     app.include_router(routes_coach.router)
+    app.include_router(feedback.router)
 
     @app.get("/api/health")
     def health():

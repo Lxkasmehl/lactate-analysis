@@ -10,9 +10,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from . import mail
+from . import feedback, mail
 from .deps import SESSION_COOKIE, _aware, current_user, db_dep, settings_dep
-from .models import AuthSession, CoachLink, Cycle, EmailToken, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, User
+from .models import AuthSession, CoachLink, Cycle, EmailToken, Feedback, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, User
 from .routes_auth import _check_rate_limit, _fail, client_ip, start_session, user_json
 from .security import hash_password, new_token, password_problem, token_hash, verify_password
 from .service import load_sessions, session_record
@@ -208,6 +208,9 @@ def export(user: User = Depends(current_user), db: Session = Depends(db_dep)):
                    for c in db.scalars(select(Cycle).where(Cycle.athlete_id == user.id)).all()],
         "coach_links": [{"coach": names.get(l.coach_id), "athlete": names.get(l.athlete_id), "status": l.status,
                          "created_at": iso(l.created_at)} for l in links],
+        "feedback": [{"category": f.category, "message": f.message, "expected": f.expected, "page": f.page, "panel": f.panel,
+                      "contact_ok": f.contact_ok, "created_at": iso(f.created_at)}
+                     for f in db.scalars(select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.created_at)).all()],
         "latest_analysis": latest.summary if latest else None,
     }
     return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="lactate-export.json"'})
@@ -233,14 +236,19 @@ def donate(db: Session, user: User) -> int:
 
 
 @router.post("/auth/delete-account")
-def delete_account(body: DeleteIn, request: Request, response: Response, user: User = Depends(current_user),
-                   db: Session = Depends(db_dep)):
+def delete_account(body: DeleteIn, request: Request, response: Response, background: BackgroundTasks,
+                   user: User = Depends(current_user), db: Session = Depends(db_dep),
+                   settings: Settings = Depends(settings_dep)):
     """Deletes the account and everything that belongs to it (sessions, analyses, coach links).
     With donateForResearch, an anonymous copy of the sessions is kept first (see ResearchSession)."""
     if not verify_password(user.password_hash, body.password):
         raise _fail(db, client_ip(request), "The password is wrong.")
     if body.donateForResearch:
         donate(db, user)
+    # Copies of the user's feedback on the GitHub board go as well.
+    copies = [i for i in db.scalars(select(Feedback.github_item_id).where(Feedback.user_id == user.id)).all() if i]
+    if copies:
+        background.add_task(feedback.remove_copies, settings, copies)
     db.delete(user)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}

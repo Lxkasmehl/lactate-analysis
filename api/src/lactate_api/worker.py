@@ -25,6 +25,7 @@ log = logging.getLogger("lactate.worker")
 IDLE_SECONDS = 5
 HEARTBEAT_SECONDS = 30
 STALE_AFTER = dt.timedelta(minutes=20)
+FEEDBACK_RETRY_SECONDS = 600
 SEED = 0
 
 
@@ -128,7 +129,15 @@ def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopping.set())
     log.info("worker started")
+    last_feedback = 0.0
     while not stopping.is_set():
+        if time.monotonic() - last_feedback > FEEDBACK_RETRY_SECONDS:
+            last_feedback = time.monotonic()
+            try:
+                from .feedback import deliver_pending
+                deliver_pending(get_settings())
+            except Exception:  # noqa: BLE001
+                log.exception("feedback retry failed")
         try:
             busy = run_once(url)
         except Exception:  # noqa: BLE001 - e.g. database restarting

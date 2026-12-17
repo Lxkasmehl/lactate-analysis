@@ -34,6 +34,12 @@ class Settings:
     # Strava connection: without a client id the app says it is still pending. Strava limits new apps to a few athletes.
     strava_client_id: str = field(default_factory=lambda: os.environ.get("LACTATE_STRAVA_CLIENT_ID", ""))
     strava_capacity: int = field(default_factory=lambda: int(os.environ.get("LACTATE_STRAVA_CAPACITY", "10") or 10))
+    # Feedback goes to a (private) GitHub project board as draft items: "owner/number" of the project and a token
+    # that may write to it (classic token with the "project" scope). Without them feedback is only stored here.
+    github_token: str = field(default_factory=lambda: os.environ.get("LACTATE_GITHUB_TOKEN", ""))
+    feedback_project: str = field(default_factory=lambda: os.environ.get("LACTATE_FEEDBACK_PROJECT", ""))
+    # Accounts that see no feedback button (comma-separated e-mails), besides the operator's address.
+    feedback_skip: str = field(default_factory=lambda: os.environ.get("LACTATE_FEEDBACK_SKIP", ""))
 
     @property
     def mail_configured(self) -> bool:
