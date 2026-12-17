@@ -92,7 +92,7 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks, db
         raise HTTPException(status_code=403, detail="Sign-up is not open.")
     if not body.acceptPrivacy:
         raise HTTPException(status_code=400, detail="Please read and accept the privacy policy.")
-    if problem := password_problem(body.password):
+    if problem := password_problem(body.password, body.email, body.displayName or ""):
         raise HTTPException(status_code=400, detail=problem)
     ip = client_ip(request)
     _check_rate_limit(db, ip)
@@ -172,6 +172,9 @@ def reset(body: ResetIn, request: Request, response: Response, db: Session = Dep
     if problem := password_problem(body.password):
         raise HTTPException(status_code=400, detail=problem)
     user = _redeem(db, "reset", body.token)
+    # Checked again with the name and address once the account is known; an error rolls back, the link stays valid.
+    if problem := password_problem(body.password, user.email, user.display_name):
+        raise HTTPException(status_code=400, detail=problem)
     user.password_hash = hash_password(body.password)
     user.email_verified_at = user.email_verified_at or _now()  # the mail arrived, so the address works
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))

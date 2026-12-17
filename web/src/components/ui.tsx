@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -47,6 +48,24 @@ const fieldClass = "w-full rounded-md border border-line bg-card px-2.5 py-1.5 t
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(fieldClass, props.className)} />;
 }
+
+/** Password field with a button to show what was typed (to catch typos, especially on phones). */
+export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="relative flex">
+      <input {...props} type={shown ? "text" : "password"} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+        className={cx(fieldClass, "w-full pr-10", props.className)} />
+      <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? "Hide password" : "Show password"} aria-pressed={shown}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-ink-3 hover:text-ink">
+        {shown ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+    </span>
+  );
+}
+
+export const MIN_PASSWORD = 12;
+export const PASSWORD_HINT = "At least 12 characters, not your name or common words. A few random words in a row work well.";
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={cx(fieldClass, props.className)} />;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatTime, parseTime } from "./format";
-import { emptyForm, formFromRecord, recordFromForm, rowsFromWorkout, type SessionRecord } from "./sessions";
+import { applyQuick, emptyForm, formFromRecord, quickMainLabel, quickText, recordFromForm, rowsFromWorkout, type SessionRecord } from "./sessions";
 
 describe("times", () => {
   it("parses and formats", () => {
@@ -44,5 +44,23 @@ describe("session form", () => {
     const result = recordFromForm(formFromRecord(s));
     expect("record" in result && result.record.measurements[0].prev_avg_pace_s).toBe(201);
     expect("record" in result && result.record.reps[0].duration_s).toBe(320);
+  });
+});
+
+describe("quick entry", () => {
+  it("fills times, distances, heart rate and lactate in rep order", () => {
+    let reps = rowsFromWorkout("3x1000m/60s + 2x5min/60s", "Jog");
+    expect(quickMainLabel(reps)).toBe("Times, or distance (m) for timed reps");
+    reps = applyQuick(reps, "main", "3:20 3:19;3:17  1480 1495");
+    expect(reps.map((r) => [r.time, r.distance])).toEqual([["3:20", "1000"], ["3:19", "1000"], ["3:17", "1000"], ["5:00", "1480"], ["5:00", "1495"]]);
+    reps = applyQuick(reps, "lactate", "- 1,8 - - 2,3");
+    expect(reps.map((r) => r.lactate)).toEqual(["", "1,8", "", "", "2,3"]);
+    expect(quickText(reps, "lactate")).toBe("- 1,8 - - 2,3");
+    expect(quickText(reps, "main")).toBe("3:20 3:19 3:17 1480 1495");
+    // fewer values than reps: the rest stays empty
+    reps = applyQuick(reps, "hr", "160 165");
+    expect(reps.map((r) => r.hr)).toEqual(["160", "165", "", "", ""]);
+    expect(quickText(reps, "hr")).toBe("160 165");
+    expect(quickMainLabel(rowsFromWorkout("3x10min/60s", "Jog"))).toBe("Distances (m)");
   });
 });

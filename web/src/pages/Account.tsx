@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
-import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select } from "../components/ui";
+import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select, MIN_PASSWORD, PASSWORD_HINT, PasswordInput } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 import { useThemeChoice, type ThemeChoice } from "../theme";
 
@@ -99,7 +99,7 @@ function YourData() {
             <Check className="w-full self-start text-ink-2" checked={donate} onChange={(e) => setDonate(e.target.checked)}
               label="Keep my sessions anonymously for research (optional): reps, paces, heart rate, lactate and conditions, with only the month instead of the date. Nothing that names you." />
             <input type="email" autoComplete="username" hidden readOnly />
-            <Field label="Your password to confirm" className="flex-1"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+            <Field label="Your password to confirm" className="flex-1"><PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
             <Button type="submit" variant="danger">Delete everything</Button>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
           </form>
@@ -173,8 +173,9 @@ function PasswordForm() {
       <Card className="max-w-xl">
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
           <input type="email" autoComplete="username" hidden readOnly />
-          <Field label="Current password"><Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
-          <Field label="New password (10+ characters)"><Input type="password" autoComplete="new-password" minLength={10} required value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <Field label="Current password"><PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+          <Field label="New password"><PasswordInput autoComplete="new-password" minLength={MIN_PASSWORD} required value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <p className="-mt-1 text-xs text-ink-3">{PASSWORD_HINT}</p>
           <div className="sm:col-span-2 flex items-center gap-3">
             <Button type="submit">Change password</Button>
             {msg && <span className="text-sm text-good">{msg}</span>}

@@ -133,3 +133,23 @@ def test_delete_with_research_donation(make_user, client_for, db):
     assert row.data["reps"] and row.data["measurements"]
     assert "a@example.com" not in str(row.data) and "felt great" not in str(row.data)
     assert db.scalar(select(User).where(User.email == "a@example.com")) is None
+
+
+def test_password_rules():
+    from lactate_api.security import password_problem
+
+    for weak in ("short pw", "Password2026!", "123456789012", "qwertzuiop12", "aaaaaaaaaaaa"):
+        assert password_problem(weak), weak
+    assert password_problem("jane.runner2026", "jane.runner@example.com", "Jane")  # own name and address
+    for fine in ("maple river candle north", "Tr4ining!Zone7x", "long enough pw"):
+        assert password_problem(fine) is None, fine
+
+
+def test_weak_password_is_refused_and_reset_link_stays_valid(make_user, client_for, outbox):
+    make_user("a@example.com")
+    c = client_for()
+    c.post("/api/auth/forgot", json={"email": "a@example.com"})
+    token = link_token(outbox[-1])
+    r = c.post("/api/auth/reset", json={"token": token, "password": "Password2026!"})
+    assert r.status_code == 400 and "guess" in r.json()["detail"]
+    assert c.post("/api/auth/reset", json={"token": token, "password": "maple river candle north"}).status_code == 200

@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     with get_sessionmaker(url)() as db:
         if args.cmd == "create-user":
             password = _password()
-            if problem := password_problem(password):
+            if problem := password_problem(password, args.email, args.name):
                 raise SystemExit(problem)
             db.add(User(email=args.email.strip().lower(), display_name=args.name, is_admin=args.admin,
                         password_hash=hash_password(password), email_verified_at=dt.datetime.now(dt.timezone.utc)))
@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "set-password":
             user = _user(db, args.email)
             password = _password()
-            if problem := password_problem(password):
+            if problem := password_problem(password, user.email, user.display_name):
                 raise SystemExit(problem)
             user.password_hash = hash_password(password)
             print("Password changed.")

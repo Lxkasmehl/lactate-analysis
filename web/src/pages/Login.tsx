@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type User } from "../api";
 import { passkeyLogin, useSetUser } from "../auth";
-import { Button, Card, ErrorText, Field, Input } from "../components/ui";
+import { Button, Card, ErrorText, Field, Input, PasswordInput } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 import { rememberInvite, useConfig } from "../config";
 import { Footer, isUnverified, Unverified } from "./Public";
@@ -48,7 +48,7 @@ export function Login({ notice }: { notice?: string }) {
             <Input type="email" autoComplete="username webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
           <Field label="Password">
-            <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           <ErrorText>{error}</ErrorText>
           {unverified && <Unverified email={email} />}

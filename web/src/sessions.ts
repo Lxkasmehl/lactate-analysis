@@ -21,7 +21,11 @@ export interface SessionRecord {
   notes: string; source?: string; reps: RepRecord[]; measurements: MeasurementRecord[];
 }
 
-export interface RepRow { key: number; number: string; distance: string; time: string; rest: string; restType: string; hr: string; lactate: string }
+export interface RepRow {
+  key: number; number: string; distance: string; time: string; rest: string; restType: string; hr: string; lactate: string;
+  /** Rep given by its duration in the workout ("3x10min"): what the watch adds is the distance, not the time. */
+  timed?: boolean;
+}
 export interface FormState {
   date: string; period: "AM" | "PM"; workoutType: string; surface: string; temperature: string; humidity: string;
   incline: string; shoe: string; strava: string; notes: string; reps: RepRow[];
@@ -61,7 +65,39 @@ export function rowsFromWorkout(text: string, restType: string): RepRow[] {
     distance: rep.distM ? String(Math.round(rep.distM)) : "",
     time: rep.timeS ? formatTime(rep.timeS) : "",
     rest: String(rep.rest),
+    timed: !rep.distM && !!rep.timeS,
   }));
+}
+
+/**
+ * Quick entry: one line per value, in rep order ("3:20 3:19 3:17"), instead of a field per rep. Values are separated
+ * by spaces or semicolons (a comma stays a decimal comma, "2,1"); "-" skips a rep, e.g. lactate only after some reps.
+ */
+export type QuickKind = "main" | "hr" | "lactate";
+const SKIP = new Set(["-", "–", "x", "_"]);
+
+/** The value a rep takes from the "main" line: the time, or the distance for a rep given by its duration. */
+const mainField = (r: RepRow): "time" | "distance" => (r.timed ? "distance" : "time");
+const field = (r: RepRow, kind: QuickKind): "time" | "distance" | "hr" | "lactate" => (kind === "main" ? mainField(r) : kind);
+
+export function quickText(reps: RepRow[], kind: QuickKind): string {
+  const values = reps.map((r) => r[field(r, kind)].trim() || "-");
+  while (values.length && values[values.length - 1] === "-") values.pop();
+  return values.join(" ");
+}
+
+export function applyQuick(reps: RepRow[], kind: QuickKind, text: string): RepRow[] {
+  const tokens = text.split(/[\s;]+/).filter(Boolean);
+  return reps.map((r, i) => {
+    const t = tokens[i];
+    return { ...r, [field(r, kind)]: t === undefined || SKIP.has(t) ? "" : t };
+  });
+}
+
+/** Label of the "main" line for these reps. */
+export function quickMainLabel(reps: RepRow[]): string {
+  const timed = reps.filter((r) => r.timed).length;
+  return timed === 0 ? "Times" : timed === reps.length ? "Distances (m)" : "Times, or distance (m) for timed reps";
 }
 
 const num = (v: string) => {

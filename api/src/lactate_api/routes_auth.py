@@ -134,7 +134,7 @@ def change_password(body: PasswordIn, request: Request, user: User = Depends(cur
                     db: Session = Depends(db_dep)):
     if user.password_hash and not verify_password(user.password_hash, body.current):
         raise _fail(db, client_ip(request), "The current password is wrong.")
-    problem = password_problem(body.new)
+    problem = password_problem(body.new, user.email, user.display_name)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
     user.password_hash = hash_password(body.new)

@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, type User } from "../api";
 import { useSetUser } from "../auth";
 import { useConfig } from "../config";
-import { Button, Card, Check, ErrorText, Field, Input, Note, Select, Spinner } from "../components/ui";
+import { Button, Card, Check, ErrorText, Field, Input, Note, Select, Spinner, MIN_PASSWORD, PASSWORD_HINT, PasswordInput } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 
 export function PublicShell({ children }: { children: ReactNode }) {
@@ -63,7 +63,8 @@ export function Register() {
         <h1 className="mb-3 text-lg font-semibold">Create an account</h1>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <Field label="E-mail"><Input type="email" autoComplete="username" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-          <Field label="Password (10+ characters)"><Input type="password" autoComplete="new-password" minLength={10} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label="Password"><PasswordInput autoComplete="new-password" minLength={MIN_PASSWORD} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <p className="-mt-1 text-xs text-ink-3">{PASSWORD_HINT}</p>
           <div className="grid grid-cols-[1fr_7rem] gap-3">
             <Field label="Name (shown to your coach)"><Input autoComplete="name" maxLength={100} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} /></Field>
             <Field label="Units">
@@ -194,7 +195,8 @@ export function Reset() {
         <h1 className="mb-3 text-lg font-semibold">Choose a new password</h1>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <input type="email" autoComplete="username" hidden readOnly />
-          <Field label="New password (10+ characters)"><Input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <Field label="New password"><PasswordInput autoComplete="new-password" minLength={MIN_PASSWORD} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <p className="-mt-1 text-xs text-ink-3">{PASSWORD_HINT}</p>
           <ErrorText>{error}</ErrorText>
           <Button type="submit">Save and sign in</Button>
         </form>

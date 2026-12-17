@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check as CheckIcon, Plus, Trash2, Watch, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useScope } from "../data";
 import { formatTime, mmss, pace, parseTime, perUnit, unit } from "../format";
-import { emptyForm, emptyRow, formFromRecord, recordFromForm, REST_TYPES, rowsFromWorkout, SURFACES, WORKOUT_TYPES,
-  type FormState, type RepRow, type SessionRecord } from "../sessions";
+import { applyQuick, emptyForm, emptyRow, formFromRecord, quickMainLabel, quickText, recordFromForm, REST_TYPES, rowsFromWorkout,
+  SURFACES, WORKOUT_TYPES, type FormState, type QuickKind, type RepRow, type SessionRecord } from "../sessions";
 import { Button, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 
@@ -74,6 +74,8 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const [watchSummary, setWatchSummary] = useState("");
   const [watchNote, setWatchNote] = useState("");
   const [watchBusy, setWatchBusy] = useState(false);
+  // Phones: the quick lines are enough most of the time, so the long list of rep cards starts folded.
+  const [showReps, setShowReps] = useState(!!id);
   const { data: shoes } = useQuery({
     queryKey: ["shoes", athleteId],
     queryFn: () => api<{ shoes: { name: string; retired: boolean }[] }>(`/api/athletes/${athleteId}/shoes`),
@@ -166,7 +168,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
 
   function submit() {
     const result = recordFromForm(f);
-    if ("problems" in result) setProblems(result.problems);
+    if ("problems" in result) { setProblems(result.problems); setShowReps(true); }
     else { setProblems([]); save.mutate(result.record); }
   }
 
@@ -275,6 +277,11 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
         <div className="grid gap-4">
           <Panel title="Times and lactate" aside="lactate goes on the rep it was measured after" bodyClass="p-3 sm:p-4">
             <PacePreview reps={f.reps} />
+            <QuickFill reps={f.reps} onChange={(reps) => set("reps", reps)} />
+            <button type="button" onClick={() => setShowReps(!showReps)} className="mb-1 text-[13px] text-accent sm:hidden">
+              {showReps ? "Hide the single reps" : `Edit reps one by one (rest, rest type, ${f.reps.length} reps)`}
+            </button>
+            <div className={showReps ? "" : "hidden sm:block"}>
             <div className={`${REP_GRID} hidden border-b border-line pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3 sm:grid`}>
               <span>#</span><span>Distance m</span><span>Time</span><span className="text-right">Pace</span><span>Rest s</span>
               <span>Rest</span><span>HR</span><span>Lactate</span><span />
@@ -303,6 +310,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
             <Button variant="ghost" className="mt-3" onClick={() => set("reps", [...f.reps, { ...emptyRow(f.reps.length + 1, restType), distance: f.reps.at(-1)?.distance ?? "", rest: f.reps.at(-1)?.rest ?? "" }])}>
               <Plus size={14} /> Add rep
             </Button>
+            </div>
           </Panel>
           <Panel title="Notes">
             <textarea className="min-h-20 w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent" value={f.notes} onChange={(e) => set("notes", e.target.value)} aria-label="Notes" placeholder="How it felt, anything unusual (optional)" />
@@ -329,6 +337,44 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * All values of a kind in one line, in rep order, as read off the watch's lap list after the run. Much quicker on a
+ * phone than a field per rep. Edits in the rep fields below show up here (unless this line is being typed in).
+ */
+function QuickFill({ reps, onChange }: { reps: RepRow[]; onChange: (reps: RepRow[]) => void }) {
+  const lines: { kind: QuickKind; label: string; placeholder: string; mode: "text" | "decimal" | "numeric" }[] = [
+    { kind: "main", label: quickMainLabel(reps), placeholder: reps.some((r) => r.timed) ? "e.g. 2950 2980 3010" : "e.g. 3:20 3:19 3:17", mode: reps.some((r) => r.timed) && reps.every((r) => r.timed) ? "numeric" : "text" },
+    { kind: "lactate", label: "Lactate (mmol/L)", placeholder: "e.g. - 1.8 - 2.3   (- = not measured)", mode: "text" },
+    { kind: "hr", label: "Heart rate", placeholder: "optional, e.g. 162 166 169", mode: "text" },
+  ];
+  return (
+    <div className="mb-4 grid gap-2 rounded-lg border border-line bg-page/60 p-3">
+      <p className="text-xs text-ink-3">Type all values in rep order, separated by spaces, or fill the reps one by one below.</p>
+      {lines.map((l) => <QuickLine key={l.kind} {...l} reps={reps} onChange={onChange} />)}
+    </div>
+  );
+}
+
+function QuickLine({ kind, label, placeholder, mode, reps, onChange }: {
+  kind: QuickKind; label: string; placeholder: string; mode: "text" | "decimal" | "numeric"; reps: RepRow[]; onChange: (reps: RepRow[]) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(() => quickText(reps, kind));
+  // Follow changes made elsewhere (rep fields, watch file), but never rewrite the line while it is being typed in.
+  useEffect(() => { if (document.activeElement !== ref.current) setText(quickText(reps, kind)); }, [reps, kind]);
+  const count = text.split(/[\s;]+/).filter(Boolean).length;
+  return (
+    <label className="grid gap-1 sm:grid-cols-[10rem_minmax(0,1fr)_4.5rem] sm:items-center sm:gap-3">
+      <span className="text-[13px] text-ink-2">{label}</span>
+      <input ref={ref} className={cx(CELL, "font-mono")} value={text} placeholder={placeholder} inputMode={mode} spellCheck={false}
+        autoCapitalize="off" autoCorrect="off" onChange={(e) => { setText(e.target.value); onChange(applyQuick(reps, kind, e.target.value)); }} />
+      <span className={cx("text-xs tabular-nums", count > reps.length ? "text-warn" : "text-ink-3")}>
+        {count > reps.length ? `${count} for ${reps.length} reps` : `${count} of ${reps.length}`}
+      </span>
+    </label>
   );
 }
 
