@@ -332,7 +332,40 @@ class UsageEvent(Base):
     os: Mapped[str] = mapped_column(String(20), default="")
     lang: Mapped[str] = mapped_column(String(10), default="")
     tz: Mapped[str] = mapped_column(String(50), default="")
+    # Looked up from the IP address at the time of the request (geo.py); the address itself is not stored.
+    country: Mapped[str] = mapped_column(String(2), default="")
+    city: Mapped[str] = mapped_column(String(80), default="")
+    lat: Mapped[float | None] = mapped_column(Float)  # the city's coordinates, not the visitor's
+    lon: Mapped[float | None] = mapped_column(Float)
     props: Mapped[dict | None] = mapped_column(JSON)
+
+
+class UsageDaily(Base):
+    """Daily totals of events older than analytics.RETENTION (the events themselves are deleted), so long-term
+    charts keep their history. No account or visitor in here."""
+    __tablename__ = "usage_daily"
+
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    visitors: Mapped[int] = mapped_column(Integer, default=0)
+    accounts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ApiStat(Base):
+    """Requests per day and API route: how many, how many failed, how long they took."""
+    __tablename__ = "api_stats"
+
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    method: Mapped[str] = mapped_column(String(10), primary_key=True)
+    route: Mapped[str] = mapped_column(String(200), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    client_errors: Mapped[int] = mapped_column(Integer, default=0)  # 4xx
+    server_errors: Mapped[int] = mapped_column(Integer, default=0)  # 5xx
+    total_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    max_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    slow: Mapped[int] = mapped_column(Integer, default=0)  # took a second or more
 
 
 class AnalyticsSalt(Base):

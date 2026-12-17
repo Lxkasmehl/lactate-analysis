@@ -116,9 +116,10 @@ export function Badge({ tone, children }: { tone: "good" | "warn" | "muted" | "a
 
 export interface SummaryData {
   days: number;
-  accounts: { total: number; verified: number; consented: number; new: number; newPrev: number; withSessions: number; coaches: number; coached: number; passkeyUsers: number };
+  accounts: { total: number; verified: number; consented: number; new: number; newPrev: number; withSessions: number; coaches: number; coached: number; managed: number; passkeyUsers: number };
   active: { day: number; week: number; month: number };
-  traffic: { views: number; viewsPrev: number; visits: number; visitsPrev: number; actions: number };
+  traffic: { views: number; viewsPrev: number; visits: number; visitsPrev: number; actions: number; errors: number };
+  online: number;
   content: { sessions: number; sessionsNew: number; measurements: number; reps: number; fits: Record<string, number>; feedback: number; feedbackNew: number; linksActive: number; linksPending: number; research: number };
   funnel: { step: string; count: number }[];
   series: { date: string; views: number; visitors: number; users: number; signups: number; sessions: number; actions: number }[];
@@ -133,6 +134,7 @@ export interface TrafficData {
   visits: { count: number; pagesPerVisit: number; bounce: number };
   entries: Named[]; referrers: Named[]; devices: Named[]; browsers: Named[]; os: Named[]; languages: Named[]; timezones: Named[]; widths: Named[];
   heat: number[][];
+  countries: Named[]; cities: Named[]; campaigns: Named[];
 }
 export interface Named { name: string; count: number }
 
@@ -148,25 +150,35 @@ export interface UserRow {
   lastSeen: string | null; sessions: number; measurements: number; lastSession: string | null; sources: Record<string, number>;
   fits: number; fitsFailed: number; lastFit: string | null; passkeys: number; feedback: number; devices: number;
   coaches: number; athletes: number; pendingLinks: number; phases: number; shoes: number; cycles: number; watchDays: number;
-  views30: number; actions30: number; activeDays30: number; topFeatures: string[];
+  managedAthletes: number; managedBy: string | null; managedById: string | null;
+  views30: number; activeDays30: number; logged30: number; analysis30: number; segment: Segment; topFeatures: string[]; place: string | null;
 }
 
+export type Segment = "both" | "logs" | "looks" | "coach" | "browse" | "idle" | "managed";
+export const SEGMENT_LABELS: Record<Segment, string> = {
+  both: "Logs and looks at results", logs: "Logs, rarely looks", looks: "Looks, doesn't log", coach: "Coaching only",
+  browse: "Only looked around", idle: "Not active", managed: "Kept by a coach",
+};
+
+export interface UserDetailUser { id: string; name: string; email: string; isAdmin: boolean; units: string; created: string; verified: string | null; consent: string | null; lastSeen: string | null; managedBy: string | null; segment: Segment }
+
 export interface UserDetail {
-  user: { id: string; name: string; email: string; isAdmin: boolean; units: string; created: string; verified: string | null; consent: string | null; lastSeen: string | null };
-  stats: Omit<UserRow, "id" | "name" | "email" | "isAdmin" | "units" | "created" | "verified" | "consent" | "lastSeen" | "views30" | "actions30" | "activeDays30" | "topFeatures">;
-  daily: { date: string; views: number; actions: number }[];
-  features: Named[]; actions: Named[];
+  user: UserDetailUser;
+  stats: Pick<UserRow, "sessions" | "measurements" | "lastSession" | "sources" | "fits" | "fitsFailed" | "lastFit" | "passkeys" | "feedback" | "devices" | "coaches" | "athletes" | "managedAthletes" | "pendingLinks" | "phases" | "shoes" | "cycles" | "watchDays">;
+  daily: { date: string; views: number; actions: number; analysis: number; logged: number }[];
+  features: Named[]; actions: Named[]; places: Named[];
+  coachViews: { id: string; name: string; views: number }[];
   sessionMonths: { month: string; count: number }[];
   links: { role: "coach" | "athlete"; id: string; name: string; status: string; since: string | null }[];
   devices: { device: string; browser: string; os: string; signedIn: string; lastSeen: string; expired: boolean }[];
   runs: { status: string; created: string; seconds: number | null; error: string }[];
   feedback: { category: string; message: string; page: string; created: string }[];
-  recent: { at: string; kind: string; name: string; scope: string; device: string }[];
+  recent: { at: string; kind: string; name: string; scope: string; device: string; place: string }[];
 }
 
 export interface NetworkData {
-  nodes: { id: string; name: string; email: string; sessions: number; lastSeen: string | null; coach: boolean; connected: boolean }[];
-  edges: { coach: string; athlete: string; status: string; since: string | null }[];
+  nodes: { id: string; name: string; email: string; sessions: number; lastSeen: string | null; coach: boolean; managed: boolean; connected: boolean; coachViews30: number }[];
+  edges: { coach: string; athlete: string; status: "active" | "pending" | "managed"; since: string | null; views30: number; lastView: string | null }[];
 }
 
 export interface SystemData {
@@ -177,8 +189,37 @@ export interface SystemData {
   queue: { athlete: string; status: string; created: string; started: string | null; heartbeat: string | null }[];
   failures: { athlete: string; at: string; error: string }[];
   tables: Record<string, number>;
-  lastFit: string | null; lastHeartbeat: string | null; watchSync: string | null; feedbackUnsent: number;
+  lastFit: string | null; lastHeartbeat: string | null; watchSync: string | null; feedbackUnsent: number; geoDatabase: boolean;
 }
+
+export interface EngagementData {
+  days: number;
+  segments: { key: Segment; label: string; count: number; users: { id: string; name: string }[] }[];
+  tools: { names: string[]; bySegment: Record<string, number[]> };
+  cohorts: Record<"active" | "logged" | "analyzed", { week: string; size: number; values: number[] }[]>;
+  regularity: { weeks: number; count: number }[];
+  gaps: Named[]; frequency: Named[]; stickiness: number | null;
+  timeToValue: { steps: { key: string; label: string; medianHours: number | null; buckets: Named[] }[]; unconfirmed: number };
+  signupSources: Named[];
+  form: { opened: number; step2: number; step3: number; saved: number; abandoned: number; abandonedAt: { step: number; count: number }[];
+    medianSeconds: number | null; helpers: { watch: number; quick: number; text: number }; devices: Named[]; edits: number };
+}
+
+export interface LiveData {
+  online: { name: string | null; id: string | null; page: string; device: string; place: string; since: string | null; at: string | null }[];
+  stream: { at: string; kind: string; name: string; who: string | null; id: string | null; device: string; place: string }[];
+}
+
+export interface ErrorGroup { name: string; count: number; accounts: number; pages: Named[]; browsers: Named[]; last: string | null }
+export interface ErrorsData {
+  days: number;
+  daily: { date: string; browser: number; server: number }[];
+  browser: ErrorGroup[]; server: ErrorGroup[];
+  requests: { date: string; requests: number; failed: number; avgMs: number | null }[];
+  routes: { name: string; label: string; count: number; clientErrors: number; serverErrors: number; avgMs: number; maxMs: number; slow: number }[];
+}
+
+export interface GeoData { places: { city: string; country: string; lat: number; lon: number; visits: number; accounts: number }[] }
 
 export function Loading() {
   return (

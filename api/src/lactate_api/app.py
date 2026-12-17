@@ -40,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_coach.router)
     app.include_router(feedback.router)
     app.include_router(routes_admin.router)
+    app.include_router(routes_admin.internal)
     analytics.install(app, settings)
 
     @app.get("/api/health")

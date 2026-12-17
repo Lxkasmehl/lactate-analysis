@@ -36,7 +36,7 @@ export function SystemTab({ days }: { days: number }) {
         <Stat label="Queue now" value={num(s.queue.length)} sub={workerQuiet ? <Badge tone="warn">worker silent</Badge> : `last heartbeat ${ago(s.lastHeartbeat)}`} />
         <Stat label="Last fit" value={ago(s.lastFit)} />
         <Stat label="Watch data" value={s.watchSync ?? "–"} sub="latest day from Garmin" />
-        <Stat label="Feedback unsent" value={num(s.feedbackUnsent)} sub="not on the board yet" />
+        <Stat label="Feedback unsent" value={num(s.feedbackUnsent)} sub={<>not on the board yet{s.geoDatabase ? "" : <> · <Badge tone="warn">no location database</Badge></>}</>} />
       </div>
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">

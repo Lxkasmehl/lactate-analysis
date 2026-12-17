@@ -3,15 +3,19 @@ import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Plot } from "../../components/Plot";
 import { Empty, Input, Muted, Select, Stat, TableWrap } from "../../components/ui";
-import { APanel, Loading, Badge, BarList, ago, dateTime, day, duration, num, useAdmin, type Colors, type UserDetail, type UserRow } from "./shared";
+import { APanel, Badge, BarList, Loading, SEGMENT_LABELS, ago, dateTime, day, duration, num, useAdmin, type Colors, type Segment, type UserDetail, type UserRow } from "./shared";
 
 type SortKey = "lastSeen" | "created" | "sessions" | "measurements" | "views30" | "activeDays30" | "name";
 const SORTS: [SortKey, string][] = [["lastSeen", "Last seen"], ["created", "Newest"], ["sessions", "Most sessions"],
   ["activeDays30", "Most active days"], ["views30", "Most page views"], ["measurements", "Most measurements"], ["name", "Name"]];
 
-type Filter = "all" | "active" | "coaches" | "coached" | "nosessions" | "unconfirmed";
+type Filter = "all" | "active" | "coaches" | "coached" | "nosessions" | "unconfirmed" | `seg:${Segment}`;
 const FILTERS: [Filter, string][] = [["all", "Everyone"], ["active", "Active in 7 days"], ["coaches", "Coaches"],
-  ["coached", "Coached athletes"], ["nosessions", "No sessions yet"], ["unconfirmed", "E-mail not confirmed"]];
+  ["coached", "Coached athletes"], ["nosessions", "No sessions yet"], ["unconfirmed", "E-mail not confirmed"],
+  ...(Object.entries(SEGMENT_LABELS) as [Segment, string][]).map(([k, l]) => [`seg:${k}`, `Last 30 days: ${l}`] as [Filter, string])];
+const SEGMENT_TONE: Record<Segment, "good" | "accent" | "muted" | "warn"> = {
+  both: "good", logs: "accent", looks: "accent", coach: "accent", browse: "muted", idle: "muted", managed: "muted",
+};
 
 export function Users() {
   const { data, isLoading, error } = useAdmin<{ users: UserRow[] }>("users");
@@ -24,9 +28,9 @@ export function Users() {
     const week = Date.now() - 7 * 86400_000;
     const needle = q.trim().toLowerCase();
     const list = (data?.users ?? []).filter((u) =>
-      (!needle || `${u.name} ${u.email}`.toLowerCase().includes(needle)) &&
-      (filter === "all" || (filter === "active" && u.lastSeen && new Date(u.lastSeen).getTime() > week) ||
-        (filter === "coaches" && u.athletes > 0) || (filter === "coached" && u.coaches > 0) ||
+      (!needle || `${u.name} ${u.email} ${u.managedBy ?? ""}`.toLowerCase().includes(needle)) &&
+      (filter === "all" || filter === `seg:${u.segment}` || (filter === "active" && u.lastSeen && new Date(u.lastSeen).getTime() > week) ||
+        (filter === "coaches" && u.athletes + u.managedAthletes > 0) || (filter === "coached" && u.coaches > 0) ||
         (filter === "nosessions" && u.sessions === 0) || (filter === "unconfirmed" && !u.verified)));
     const value = (u: UserRow) => (sort === "name" ? (u.name || u.email).toLowerCase() : (u[sort] ?? ""));
     return [...list].sort((a, b) => {
@@ -56,7 +60,7 @@ export function Users() {
             <thead>
               <tr>
                 <th>Account</th><th>Joined</th><th>Last seen</th><th className="text-right">Sessions</th><th className="text-right">Lactate</th>
-                <th>Last session</th><th>Coaching</th><th className="text-right">Days active</th><th>Uses most (30 days)</th>
+                <th>Last session</th><th>Coaching</th><th>Last 30 days</th><th>Uses most</th><th>Place</th>
               </tr>
             </thead>
             <tbody>
@@ -64,7 +68,7 @@ export function Users() {
                 <tr key={u.id} onClick={() => navigate(`/admin/users/${u.id}${search}`)} className="cursor-pointer">
                   <td>
                     <div className="font-medium">{u.name || <Muted>no name</Muted>} {u.isAdmin && <Badge tone="accent">admin</Badge>}</div>
-                    <div className="text-xs text-ink-3">{u.email}</div>
+                    <div className="text-xs text-ink-3">{u.managedBy ? `no account, kept by ${u.managedBy}` : u.email}</div>
                     <div className="mt-0.5 flex flex-wrap gap-1">
                       {!u.verified && <Badge tone="warn">not confirmed</Badge>}
                       {u.verified && !u.consent && <Badge tone="warn">no health consent</Badge>}
@@ -80,12 +84,17 @@ export function Users() {
                   <td className="whitespace-nowrap tabular-nums">{u.lastSession ?? "–"}</td>
                   <td className="whitespace-nowrap text-xs">
                     {u.athletes > 0 && <div>coach of {u.athletes}</div>}
+                    {u.managedAthletes > 0 && <div>keeps {u.managedAthletes} without account</div>}
                     {u.coaches > 0 && <div>{u.coaches} coach{u.coaches > 1 ? "es" : ""}</div>}
                     {u.pendingLinks > 0 && <div className="text-ink-3">{u.pendingLinks} asked</div>}
-                    {!u.athletes && !u.coaches && !u.pendingLinks && <Muted>–</Muted>}
+                    {!u.athletes && !u.coaches && !u.pendingLinks && !u.managedAthletes && <Muted>–</Muted>}
                   </td>
-                  <td className="text-right tabular-nums">{u.activeDays30}</td>
+                  <td className="text-xs">
+                    <Badge tone={SEGMENT_TONE[u.segment]}>{SEGMENT_LABELS[u.segment]}</Badge>
+                    {u.segment !== "managed" && <div className="mt-0.5 text-ink-3 tabular-nums">{u.activeDays30} days · {u.logged30} logged · {u.analysis30} result views</div>}
+                  </td>
                   <td className="text-xs text-ink-2">{u.topFeatures.join(", ") || "–"}</td>
+                  <td className="whitespace-nowrap text-xs text-ink-2">{u.place ?? "–"}</td>
                 </tr>
               ))}
             </tbody>
@@ -106,10 +115,12 @@ export function UserPage() {
 
   const activity = useCallback((c: Colors) => ({
     data: [
-      { x: d!.daily.map((r) => r.date), y: d!.daily.map((r) => r.views), name: "Page views", type: "bar" as const,
-        marker: { color: c.s1, line: { color: c.card, width: 1 } }, hovertemplate: "%{y} page views<extra></extra>" },
-      { x: d!.daily.map((r) => r.date), y: d!.daily.map((r) => r.actions), name: "Changes", type: "bar" as const,
-        marker: { color: c.s2, line: { color: c.card, width: 1 } }, hovertemplate: "%{y} changes<extra></extra>" },
+      { x: d!.daily.map((r) => r.date), y: d!.daily.map((r) => r.analysis), name: "Looked at results", type: "bar" as const,
+        marker: { color: c.s1, line: { color: c.card, width: 1 } }, hovertemplate: "%{y} result views<extra></extra>" },
+      { x: d!.daily.map((r) => r.date), y: d!.daily.map((r) => r.views - r.analysis), name: "Other pages", type: "bar" as const,
+        marker: { color: c.prior, line: { color: c.card, width: 1 } }, hovertemplate: "%{y} other pages<extra></extra>" },
+      { x: d!.daily.map((r) => r.date), y: d!.daily.map((r) => r.logged), name: "Sessions logged", type: "bar" as const,
+        marker: { color: c.s2, line: { color: c.card, width: 1 } }, hovertemplate: "%{y} sessions logged<extra></extra>" },
     ],
     layout: { barmode: "stack" as const, margin: { l: 32, r: 8, t: 8, b: 32 }, hovermode: "x unified" as const,
       legend: { orientation: "h" as const, x: 0, y: 1.14 }, yaxis: { tickformat: "d" } },
@@ -131,6 +142,7 @@ export function UserPage() {
           <h2 className="text-lg font-semibold tracking-tight">{u.name || u.email}</h2>
           <span className="text-[13px] text-ink-2">{u.email}</span>
           {u.isAdmin && <Badge tone="accent">admin</Badge>}
+          <Badge tone={SEGMENT_TONE[u.segment]}>{u.segment === "managed" ? `no account, kept by ${u.managedBy}` : `30 days: ${SEGMENT_LABELS[u.segment]}`}</Badge>
           <Badge tone={u.verified ? "good" : "warn"}>{u.verified ? `confirmed ${day(u.verified)}` : "e-mail not confirmed"}</Badge>
           <Badge tone={u.consent ? "good" : "warn"}>{u.consent ? "health data consent" : "no health consent"}</Badge>
           <span className="text-xs text-ink-3">joined {day(u.created)} · last seen {ago(u.lastSeen)} · {u.units}</span>
@@ -139,7 +151,7 @@ export function UserPage() {
           <Stat label="Sessions" value={num(s.sessions)} sub={Object.entries(s.sources).map(([k, v]) => `${v} ${SOURCES[k] ?? k}`).join(" · ") || "none"} />
           <Stat label="Lactate values" value={num(s.measurements)} sub={s.lastSession ? `last session ${s.lastSession}` : "–"} />
           <Stat label="Fits" value={num(s.fits)} sub={`${s.fitsFailed} failed · last ${ago(s.lastFit)}`} />
-          <Stat label="Coaching" value={`${s.athletes} / ${s.coaches}`} sub="athletes / coaches" />
+          <Stat label="Coaching" value={`${s.athletes + s.managedAthletes} / ${s.coaches}`} sub={`athletes / coaches${s.managedAthletes ? ` · ${s.managedAthletes} without account` : ""}`} />
           <Stat label="Set up" value={num(s.shoes)} sub={`shoes · ${s.cycles} seasons · ${s.phases} breaks`} />
           <Stat label="Devices" value={num(s.devices)} sub={`${s.passkeys} passkeys · ${s.feedback} feedback`} />
         </div>
@@ -162,12 +174,24 @@ export function UserPage() {
             <ul className="space-y-1.5 text-[13px]">
               {d.links.map((l) => (
                 <li key={l.id + l.role} className="flex items-baseline justify-between gap-2">
-                  <span><Muted>{l.role === "coach" ? "Coached by" : "Coaches"}</Muted> <Link className="font-medium text-accent" to={`/admin/users/${l.id}${search}`}>{l.name}</Link></span>
-                  <span className="text-xs text-ink-3">{l.status === "active" ? `since ${day(l.since)}` : "pending"}</span>
+                  <span><Muted>{l.role === "coach" ? (l.status === "managed" ? "Kept by" : "Coached by") : (l.status === "managed" ? "Keeps" : "Coaches")}</Muted> <Link className="font-medium text-accent" to={`/admin/users/${l.id}${search}`}>{l.name}</Link></span>
+                  <span className="text-xs text-ink-3">{l.status === "pending" ? "pending" : `since ${day(l.since)}`}</span>
                 </li>
               ))}
             </ul>
           ) : <div className="text-[13px] text-ink-3">No coach connections</div>}
+          {d.coachViews.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-3">Looked at, as coach</div>
+              <BarList items={d.coachViews.map((v) => ({ name: v.name, count: v.views }))} />
+            </div>
+          )}
+          {d.places.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-3">Where from</div>
+              <BarList items={d.places} limit={5} />
+            </div>
+          )}
         </APanel>
       </div>
 
@@ -201,8 +225,8 @@ export function UserPage() {
           <ul className="max-h-96 divide-y divide-[var(--border)] overflow-y-auto text-[13px]">
             {d.recent.map((e, i) => (
               <li key={i} className="flex items-baseline justify-between gap-3 px-4 py-1.5">
-                <span><span className={e.kind === "action" ? "font-medium" : ""}>{e.name}</span>{e.scope === "coach" && <Muted> · as coach</Muted>}</span>
-                <span className="shrink-0 text-xs text-ink-3 tabular-nums">{e.device} · {dateTime(e.at)}</span>
+                <span><span className={e.kind === "error" ? "text-warn" : e.kind === "view" ? "" : "font-medium"}>{e.name}</span>{e.scope === "coach" && <Muted> · as coach</Muted>}</span>
+                <span className="shrink-0 text-xs text-ink-3 tabular-nums">{[e.device, e.place].filter(Boolean).join(" · ")} · {dateTime(e.at)}</span>
               </li>
             ))}
             {!d.recent.length && <li className="px-4 py-3 text-ink-3">Nothing recorded yet</li>}

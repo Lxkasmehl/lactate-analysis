@@ -3,14 +3,18 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-route
 import type { User } from "../../api";
 import { Plot } from "../../components/Plot";
 import { Empty, PageHeader, Stat } from "../../components/ui";
+import { Engagement } from "./Engagement";
+import { Errors } from "./Errors";
 import { Features } from "./Features";
+import { Live } from "./Live";
 import { Groups } from "./Groups";
 import { APanel, Delta, Loading, PERIODS, ago, num, pct, plural, useAdmin, useDays, type Colors, type SummaryData } from "./shared";
 import { SystemTab } from "./System";
 import { Traffic } from "./Traffic";
 import { UserPage, Users } from "./Users";
 
-const TABS = [["overview", "Overview"], ["traffic", "Traffic"], ["users", "Users"], ["groups", "Groups"], ["features", "Features"], ["system", "System"]] as const;
+const TABS = [["overview", "Overview"], ["live", "Live"], ["engagement", "Engagement"], ["traffic", "Traffic"], ["users", "Users"],
+  ["groups", "Groups"], ["features", "Features"], ["errors", "Errors"], ["system", "System"]] as const;
 
 /** The operator's statistics: who uses the app, how, and whether it runs well. Only for admin accounts. */
 export function Admin({ user }: { user: User }) {
@@ -41,7 +45,10 @@ export function Admin({ user }: { user: User }) {
       <Routes>
         <Route index element={<Navigate to={`overview${search}`} replace />} />
         <Route path="overview" element={<Overview days={days} />} />
+        <Route path="live" element={<Live />} />
+        <Route path="engagement" element={<Engagement days={days} />} />
         <Route path="traffic" element={<Traffic days={days} />} />
+        <Route path="errors" element={<Errors days={days} />} />
         <Route path="users" element={<Users />} />
         <Route path="users/:id" element={<UserPage />} />
         <Route path="groups" element={<Groups />} />
@@ -54,6 +61,7 @@ export function Admin({ user }: { user: User }) {
 }
 
 function Overview({ days }: { days: number }) {
+  const { search } = useLocation();
   const { data: s, isLoading, error } = useAdmin<SummaryData>("summary", days);
   const daily = useCallback((c: Colors) => ({
     data: [
@@ -78,12 +86,12 @@ function Overview({ days }: { days: number }) {
   return (
     <>
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Tile><Stat label="Accounts" value={num(a.total)} sub={<>+{a.new} in {s.days} days · <Delta now={a.new} before={a.newPrev} /></>} /></Tile>
+        <Tile><Stat label="Accounts" value={num(a.total)} sub={<>+{a.new} in {s.days} days · <Delta now={a.new} before={a.newPrev} />{a.managed ? ` · ${a.managed} kept by coaches` : ""}</>} /></Tile>
         <Tile><Stat label="Active" value={num(a.total ? s.active.week : 0)} sub={`this week · ${s.active.day} today · ${s.active.month} in 30 days`} /></Tile>
         <Tile><Stat label="Visits" value={num(s.traffic.visits)} sub={<Delta now={s.traffic.visits} before={s.traffic.visitsPrev} />} /></Tile>
         <Tile><Stat label="Sessions logged" value={num(c.sessionsNew)} sub={`${num(c.sessions)} in total`} /></Tile>
         <Tile><Stat label="Coach groups" value={num(a.coaches)} sub={`${a.coached} athletes · ${c.linksPending} pending`} /></Tile>
-        <Tile><Stat label="Feedback" value={num(c.feedbackNew)} sub={`${num(c.feedback)} in total`} /></Tile>
+        <Tile><Link to={`/admin/live${search}`}><Stat label="Online now" value={num(s.online)} sub={s.traffic.errors ? `${s.traffic.errors} errors this period` : `${num(c.feedbackNew)} feedback this period`} /></Link></Tile>
       </div>
 
       <div className="mb-4 grid gap-4 lg:grid-cols-[2fr_1fr]">
@@ -127,6 +135,7 @@ function Overview({ days }: { days: number }) {
             ["Fits waiting", num((c.fits.queued ?? 0) + (c.fits.running ?? 0))],
             ["Coach connections", num(c.linksActive)],
             ["Research donors", num(c.research)],
+            ["Feedback", `${num(c.feedbackNew)} new · ${num(c.feedback)} in total`],
             ["Changes in the app", `${num(s.traffic.actions)} this period`],
           ].map(([k, v]) => (
             <div key={k}><dt className="text-xs text-ink-3">{k}</dt><dd className="font-medium tabular-nums">{v}</dd></div>

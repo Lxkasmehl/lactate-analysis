@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Plot } from "../../components/Plot";
 import { Check, Empty, Stat, TableWrap } from "../../components/ui";
-import { APanel, Loading, BarList, num, useAdmin, type Colors, type TrafficData } from "./shared";
+import { APanel, BarList, Loading, num, useAdmin, type Colors, type GeoData, type TrafficData } from "./shared";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -20,6 +20,16 @@ export function Traffic({ days }: { days: number }) {
       legend: { orientation: "h" as const, x: 0, y: 1.12 }, yaxis: { tickformat: "d", title: { text: "Page views" } } },
   }), [t]);
 
+  const { data: g } = useAdmin<GeoData>("geo", days);
+  const map = useCallback((c: Colors) => ({
+    data: [{ type: "scattergeo" as const, lat: g!.places.map((p) => p.lat), lon: g!.places.map((p) => p.lon),
+      text: g!.places.map((p) => `${p.city || "?"}, ${p.country}`), customdata: g!.places.map((p) => [p.visits, p.accounts]),
+      marker: { size: g!.places.map((p) => 8 + Math.sqrt(p.visits) * 4), color: c.s1, opacity: 0.8, line: { color: c.card, width: 2 } },
+      hovertemplate: "%{text}<br>%{customdata[0]} visits · %{customdata[1]} accounts<extra></extra>" }],
+    layout: { margin: { l: 0, r: 0, t: 0, b: 0 },
+      geo: { projection: { type: "natural earth" as const }, fitbounds: "locations" as const, showland: true, landcolor: c.grid,
+        showcountries: true, countrycolor: c.card, showocean: false, showlakes: false, bgcolor: c.card, showframe: false, coastlinecolor: c.axis } },
+  }), [g]);
   const heat = useCallback((c: Colors) => ({
     data: [{ z: t!.heat, x: Array.from({ length: 24 }, (_, h) => h), y: WEEKDAYS, type: "heatmap" as const,
       colorscale: [[0, c.card], [1, c.s1]] as [number, string][], xgap: 2, ygap: 2, showscale: false,
@@ -52,6 +62,15 @@ export function Traffic({ days }: { days: number }) {
         </APanel>
       </div>
 
+      <div className="mb-4 grid gap-4 xl:grid-cols-[3fr_1fr_1fr]">
+        <APanel title="Where visitors are" aside="city of the internet connection">
+          {g?.places.length ? <Plot build={map} height={360} label="Map of visits by city" /> : <Empty>No locations yet</Empty>}
+          <div className="mt-1 text-[11px] text-ink-3">IP geolocation by <a className="underline" href="https://db-ip.com" target="_blank" rel="noreferrer">DB-IP</a></div>
+        </APanel>
+        <APanel title="Countries"><BarList items={t.countries} limit={12} /></APanel>
+        <APanel title="Cities"><BarList items={t.cities} limit={12} /></APanel>
+      </div>
+
       <APanel title="Pages" className="mb-4" bodyClass="p-0">
         <TableWrap>
           <table className="data w-full text-[13px]">
@@ -75,6 +94,7 @@ export function Traffic({ days }: { days: number }) {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <APanel title="Where visitors come from"><BarList items={t.referrers} /></APanel>
+        <APanel title="Campaign links" aside="?utm_source=…"><BarList items={t.campaigns} empty="No campaign links used yet" /></APanel>
         <APanel title="First page of a visit"><BarList items={t.entries} /></APanel>
         <APanel title="Devices"><BarList items={t.devices} /></APanel>
         <APanel title="Screen width"><BarList items={t.widths} /></APanel>

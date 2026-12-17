@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { layout } from "./graph";
 
-const node = (id: string, coach = false) => ({ id, name: id, email: `${id}@example.com`, sessions: 4, lastSeen: null, coach, connected: true });
+const node = (id: string, coach = false) => ({ id, name: id, email: `${id}@example.com`, sessions: 4, lastSeen: null, coach, managed: false, connected: true, coachViews30: 0 });
 
 describe("group layout", () => {
   const nodes = [node("c1", true), node("a1"), node("a2"), node("c2", true), node("b1")];
   const edges = [
-    { coach: "c1", athlete: "a1", status: "active", since: null },
-    { coach: "c1", athlete: "a2", status: "pending", since: null },
-    { coach: "c2", athlete: "b1", status: "active", since: null },
+    { coach: "c1", athlete: "a1", status: "active" as const, since: null, views30: 0, lastView: null },
+    { coach: "c1", athlete: "a2", status: "pending" as const, since: null, views30: 0, lastView: null },
+    { coach: "c2", athlete: "b1", status: "active" as const, since: null, views30: 0, lastView: null },
   ];
   const at = Object.fromEntries(layout(nodes, edges).map((n) => [n.id, n]));
   const dist = (a: string, b: string) => Math.hypot(at[a].x - at[b].x, at[a].y - at[b].y);

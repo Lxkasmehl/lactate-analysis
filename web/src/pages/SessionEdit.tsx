@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check as CheckIcon, Plus, Trash2, Watch, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useFormTracking } from "../track";
 import { api } from "../api";
 import { useScope, useSessions } from "../data";
 import { formatTime, mmss, pace, parseTime, perUnit, unit } from "../format";
@@ -79,6 +80,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const [watchBusy, setWatchBusy] = useState(false);
   // Phones: the quick lines are enough most of the time, so the long list of rep cards starts folded.
   const [showReps, setShowReps] = useState(!!id);
+  const tracking = useFormTracking(!id, step);
   const { data: shoes } = useQuery({
     queryKey: ["shoes", athleteId],
     queryFn: () => api<{ shoes: { name: string; retired: boolean }[] }>(`/api/athletes/${athleteId}/shoes`),
@@ -100,7 +102,10 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const save = useMutation({
     mutationFn: (record: SessionRecord) =>
       api<{ session: SessionRecord }>(id ? `/api/athletes/${athleteId}/sessions/${id}` : `/api/athletes/${athleteId}/sessions`, { method: id ? "PUT" : "POST", json: record }),
-    onSuccess: (r) => done(r.session?.id ?? id ?? undefined),
+    onSuccess: (r) => {
+      tracking.saved();
+      done(r.session?.id ?? id ?? undefined);
+    },
     onError: (e: Error) => setProblems([e.message]),
   });
   const remove = useMutation({
@@ -114,6 +119,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
 
   /** Reps from the workout text; with a watch file, times, rests and heart rate come from its laps. */
   async function fillFromWorkout(text = workoutText) {
+    tracking.mark("text");
     try {
       let rows = rowsFromWorkout(text, restType);
       if (watchFile) {
@@ -146,6 +152,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
 
   async function onWatchFile(file: File | undefined) {
     if (!file) return;
+    tracking.mark("watch");
     setWatchBusy(true);
     setWatchNote("");
     try {
@@ -289,7 +296,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
         <div className="grid gap-4">
           <Panel title="Times and lactate" aside="lactate goes on the rep it was measured after" bodyClass="p-3 sm:p-4">
             <PacePreview reps={f.reps} />
-            <QuickFill reps={f.reps} onChange={(reps) => set("reps", reps)} />
+            <QuickFill reps={f.reps} onChange={(reps) => { tracking.mark("quick"); set("reps", reps); }} />
             <button type="button" onClick={() => setShowReps(!showReps)} className="mb-1 text-[13px] text-accent sm:hidden">
               {showReps ? "Hide the single reps" : `Edit reps one by one (rest, rest type, ${f.reps.length} reps)`}
             </button>

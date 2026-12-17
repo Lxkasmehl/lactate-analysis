@@ -16,6 +16,7 @@ DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, 
 @pytest.fixture(autouse=True)
 def no_delay(monkeypatch):
     monkeypatch.setattr(analytics, "ACTION_DELAY", 0.0)
+    analytics._presence.clear()
     yield
     analytics.flush()
 
@@ -191,3 +192,116 @@ def test_export_contains_own_usage(client_for, make_user, db):
     analytics.flush()
     usage = client.get("/api/auth/export").json()["usage_statistics"]
     assert [u["name"] for u in usage] == ["POST /api/auth/login", "/planner"]
+
+
+# ---------- second round: events, places, engagement, errors, live, report ----------
+
+def test_events_campaigns_places_and_coach_views(client_for, make_user, link, db, monkeypatch):
+    from lactate_api import geo
+    monkeypatch.setattr(geo, "lookup", lambda ip: {"country": "DE", "city": "Nuremberg", "lat": 49.45, "lon": 11.07})
+    coach, athlete = make_user("coach@example.com"), make_user("ath@example.com")
+    link(coach, athlete)
+    c = browser(client_for, coach)
+    view(c, f"/athletes/{athlete.id}/planner")
+    view(c, "/", search="?utm_source=Instagram&utm_campaign=launch&token=secret")
+    c.post("/api/t", json={"path": "/sessions/new", "event": "form.saved",
+                           "props": {"mode": "new", "seconds": 95.5, "watch": True, "note": {"nested": 1}, "x" * 40: 1}})
+    c.post("/api/t", json={"path": "/planner", "event": "error.js", "props": {"message": "TypeError: x is undefined"}})
+    c.post("/api/t", json={"path": "/planner", "event": "ping"})  # presence only
+    c.post("/api/t", json={"path": "/", "event": "Bad Name!"})  # ignored
+    rows = [e for e in events(db) if e.kind != "action"]
+    assert [(e.kind, e.name) for e in rows] == [("view", "/athletes/:id/planner"), ("view", "/"),
+                                                ("event", "form.saved"), ("error", "error.js")]
+    assert rows[0].props == {"athlete": athlete.id} and rows[0].scope == "coach"
+    assert rows[1].props["utm"] == {"source": "instagram", "campaign": "launch"}
+    assert "secret" not in str(rows[1].props)
+    assert rows[2].props == {"mode": "new", "seconds": 95.5, "watch": True, "path": "/sessions/new"}
+    assert (rows[0].country, rows[0].city, rows[0].lat) == ("DE", "Nuremberg", 49.45)
+
+
+def test_engagement_segments_cohorts_and_form(client_for, make_user, link, db):
+    admin = make_admin(db, make_user)
+    both, logs, looks, idle = (make_user(f"{n}@example.com") for n in ("both", "logs", "looks", "idle"))
+    for user, log, look in ((both, True, True), (logs, True, False), (looks, False, True)):
+        c = browser(client_for, user, DESKTOP + " " + user.email.split("@")[0][::-1])
+        if log:
+            assert c.post(f"/api/athletes/{user.id}/sessions", json=session_body()).status_code == 201
+        if look:
+            view(c, "/planner")
+            view(c, "/insights/curve")
+    c = browser(client_for, both, DESKTOP + "form")
+    for event, props in (("form.open", {"mode": "new"}), ("form.step", {"mode": "new", "step": 1}),
+                         ("form.step", {"mode": "new", "step": 2}), ("form.saved", {"mode": "new", "seconds": 80, "quick": True}),
+                         ("form.open", {"mode": "new"}), ("form.abandoned", {"mode": "new", "step": 0, "seconds": 5})):
+        c.post("/api/t", json={"path": "/sessions/new", "event": event, "props": props})
+    boss = browser(client_for, admin, "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0")
+    analytics.flush()
+    e = boss.get("/api/admin/engagement?days=30").json()
+    seg = {s["key"]: {u["name"] for u in s["users"]} for s in e["segments"]}
+    assert seg["both"] == {"both"} and seg["logs"] == {"logs"} and seg["looks"] == {"looks"} and seg["idle"] == {"idle"}
+    tools = dict(zip(e["tools"]["names"], e["tools"]["bySegment"]["both"]))
+    assert tools["Planner"] == 1 and tools["Insights: Lactate curve"] == 1
+    cohort = e["cohorts"]["logged"][-1]
+    assert cohort["size"] == 4 and cohort["values"][-1] == 0.5  # 2 of 4 new accounts logged this week
+    assert e["regularity"][1]["count"] == 2
+    f = e["form"]
+    assert (f["opened"], f["step2"], f["step3"], f["saved"], f["abandoned"]) == (2, 1, 1, 1, 1)
+    assert f["medianSeconds"] == 80 and f["helpers"]["quick"] == 1 and f["abandonedAt"][0]["count"] == 1
+    ttv = {s["key"]: s for s in e["timeToValue"]["steps"]}
+    assert ttv["session"]["buckets"][0]["count"] == 2 and ttv["fit"]["buckets"][-1]["count"] == 4
+    rows = {r["email"]: r for r in boss.get("/api/admin/users").json()["users"]}
+    assert rows["both@example.com"]["segment"] == "both" and rows["idle@example.com"]["segment"] == "idle"
+
+
+def test_errors_timings_live_and_rollup(client_for, make_user, db):
+    admin = make_admin(db, make_user)
+    user = make_user("u@example.com")
+    c = browser(client_for, user)
+    view(c, "/planner")
+    c.post("/api/t", json={"path": "/planner", "event": "error.js", "props": {"message": "Boom"}})
+    c.get("/api/athletes/nope/sessions")  # 404
+    boss = browser(client_for, admin, "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0")
+    analytics.flush()
+    err = boss.get("/api/admin/errors?days=7").json()
+    assert err["browser"][0]["name"] == "Boom" and err["browser"][0]["pages"][0]["name"] == "Planner"
+    routes = {r["name"]: r for r in err["routes"]}
+    assert routes["GET /api/athletes/{athlete_id}/sessions"]["clientErrors"] == 1
+    assert routes["POST /api/auth/login"]["count"] >= 1
+    live = boss.get("/api/admin/live").json()
+    assert [p["name"] for p in live["online"]] == ["u"] and live["online"][0]["page"] == "Planner"
+    # A year later the events are folded into daily totals.
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=400)
+    db.add(UsageEvent(at=old, kind="view", name="/planner", visitor="v1", scope=""))
+    db.add(UsageEvent(at=old, kind="view", name="/planner", visitor="v2", scope=""))
+    db.commit()
+    assert analytics.roll_up(db, dt.datetime.now(dt.timezone.utc) - analytics.RETENTION) == 2
+    db.commit()
+    from lactate_api.models import UsageDaily
+    row = db.scalars(select(UsageDaily)).one()
+    assert (row.count, row.visitors, row.name) == (2, 2, "/planner")
+    s = boss.get("/api/admin/traffic?days=730").json()
+    assert sum(d["signedOut"] for d in s["daily"]) >= 2
+
+
+def test_managed_athletes_in_network_and_report(client_for, make_user, db, settings):
+    import dataclasses, hashlib
+    from fastapi.testclient import TestClient
+    from lactate_api.app import create_app
+    admin = make_admin(db, make_user)
+    coach = make_user("coach@example.com")
+    c = browser(client_for, coach)
+    aid = c.post("/api/coaching/athletes", json={"name": "Mia", "consent": True}).json()["athlete"]["id"]
+    boss = browser(client_for, admin, "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0")
+    n = boss.get("/api/admin/network").json()
+    assert {"coach": coach.id, "athlete": aid, "status": "managed"}.items() <= next(e for e in n["edges"] if e["athlete"] == aid).items()
+    assert next(x for x in n["nodes"] if x["id"] == aid)["managed"] is True
+    s = boss.get("/api/admin/summary").json()
+    assert s["accounts"]["total"] == 2 and s["accounts"]["managed"] == 1 and s["accounts"]["coaches"] == 1
+    rows = {r["id"]: r for r in boss.get("/api/admin/users").json()["users"]}
+    assert rows[aid]["managedBy"] == "coach" and rows[aid]["email"] == ""
+
+    token = "report-token"
+    internal = TestClient(create_app(dataclasses.replace(settings, internal_token_hash=hashlib.sha256(token.encode()).hexdigest())))
+    assert internal.get("/internal/admin-report").status_code == 404
+    r = internal.get("/internal/admin-report", headers={"Authorization": f"Bearer {token}"}).json()
+    assert r["accounts"] == 1 and r["newAccounts"] == [{"name": "coach", "confirmed": True}]
