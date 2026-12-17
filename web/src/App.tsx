@@ -58,8 +58,8 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
   return (
     <Shell user={user} athletes={athletes} coaching={coaching} theme={theme} setTheme={setTheme} logout={logout}>
       <Routes>
-        <Route path="/coaching" element={<div className="page-enter"><Coaching /></div>} />
-        <Route path="/athletes/:id/*" element={<CoachedArea athletes={athletes} />} />
+        <Route path="/coaching/*" element={<div className="page-enter"><Coaching /></div>} />
+        <Route path="/athletes/:id/*" element={data ? <CoachedArea athletes={athletes} /> : null} />
         <Route path="/coach-invite" element={<AcceptInvite token={invite ?? undefined} />} />
         <Route path="/account" element={<div className="page-enter"><Account user={user} logout={logout} /></div>} />
         <Route path="/privacy" element={<Privacy />} />
@@ -79,9 +79,12 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
 
 function CoachedArea({ athletes }: { athletes: Athlete[] }) {
   const id = useParams().id!;
-  const name = athletes.find((a) => a.id === id)?.displayName ?? null;
+  const athlete = athletes.find((a) => a.id === id);
+  const name = athlete?.displayName ?? null;
+  // A coach enters the data of athletes without an account; everyone else's is read only.
+  const managed = !!athlete?.managed;
   return (
-    <ScopeContext.Provider key={id} value={{ athleteId: id, base: `/athletes/${id}`, canEdit: false, name }}>
+    <ScopeContext.Provider key={id} value={{ athleteId: id, base: `/athletes/${id}`, canEdit: managed, name, managed }}>
       <AthleteArea />
     </ScopeContext.Provider>
   );

@@ -35,8 +35,10 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function SessionEdit() {
-  const { id } = useParams();
+export function SessionEdit({ isNew = false }: { isNew?: boolean }) {
+  // Under /athletes/:id/… the route's own :id is the athlete's, so a new session must not read it.
+  const params = useParams();
+  const id = isNew ? undefined : params.id;
   const { athleteId } = useScope();
   const { data, isLoading } = useQuery({
     queryKey: ["session", athleteId, id],
@@ -44,6 +46,7 @@ export function SessionEdit() {
     enabled: !!id,
   });
   if (id && isLoading) return <Skeleton className="h-96" />;
+  if (id && !data) return <p className="text-sm text-warn">This session couldn't be loaded.</p>;
   return <Editor key={id ?? "new"} id={id ?? null} initial={id ? formFromRecord(data!.session) : emptyForm()} />;
 }
 
@@ -62,7 +65,7 @@ function Chips<T extends string>({ options, value, onChange, label }: { options:
 }
 
 function Editor({ id, initial }: { id: string | null; initial: FormState }) {
-  const { athleteId } = useScope();
+  const { athleteId, base } = useScope();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [f, setF] = useState<FormState>(initial);
@@ -92,7 +95,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
     qc.invalidateQueries({ queryKey: ["sessions", athleteId] });
     qc.invalidateQueries({ queryKey: ["analysis", athleteId] });
     qc.invalidateQueries({ queryKey: ["session", athleteId] });
-    navigate(savedId ? `/sessions/${savedId}` : "/sessions");
+    navigate(`${base}${savedId ? `/sessions/${savedId}` : "/sessions"}`);
   };
   const save = useMutation({
     mutationFn: (record: SessionRecord) =>
@@ -180,7 +183,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const canNext = step === 0 ? !!f.date : step === 1 ? f.reps.length > 0 || !!workoutText.trim() : true;
   return (
     <>
-      <Link to={id ? `/sessions/${id}` : "/sessions"} className="mb-2 inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink"><ArrowLeft size={13} /> {id ? "Session" : "Sessions"}</Link>
+      <Link to={`${base}${id ? `/sessions/${id}` : "/sessions"}`} className="mb-2 inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink"><ArrowLeft size={13} /> {id ? "Session" : "Sessions"}</Link>
       <PageHeader title={id ? "Edit session" : "Log a session"} sub={`${f.date} ${f.period}${f.surface ? ` · ${f.surface}` : ""}${f.isRace ? " · Race" : ""}`} />
 
       <ol className="mb-5 grid grid-cols-3 gap-2">

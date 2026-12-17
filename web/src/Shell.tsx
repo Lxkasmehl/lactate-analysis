@@ -22,7 +22,9 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
   const m = useMatch("/athletes/:aid/*");
   const base = m ? `/athletes/${m.params.aid}` : "";
   const viewing = m ? athletes.find((a) => a.id === m.params.aid) : null;
-  const canLog = !m && user.healthDataConsent;
+  // Own data, or an athlete without an account whose data this coach enters.
+  const canLog = m ? !!viewing?.managed : user.healthDataConsent;
+  const logTo = `${base}/sessions/new`;
   const sections = [
     { to: base || "/", end: true, label: "Overview", icon: LayoutDashboard },
     { to: `${base}/sessions`, label: "Sessions", icon: ListChecks },
@@ -42,7 +44,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
         </Link>
         {coaching && <AthletePicker athletes={others} current={viewing?.id ?? null} />}
         {canLog && (
-          <Link to="/sessions/new" className="mb-4 flex items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110">
+          <Link to={logTo} className="mb-4 flex items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110">
             <Plus size={15} /> Log session
           </Link>
         )}
@@ -83,7 +85,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
         {viewing && (
           <div className="mx-auto mb-4 flex max-w-6xl items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-[13px]">
             <BookOpen size={15} className="text-ink-3" /> Viewing <strong>{viewing.displayName}</strong>
-            <span className="text-ink-3">· read only</span>
+            <span className="text-ink-3">{viewing.managed ? "· no account of their own, you enter their data" : "· read only"}</span>
           </div>
         )}
         <div className="mx-auto max-w-6xl">{children}</div>
@@ -93,7 +95,7 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
       <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {sections.slice(0, 2).map((s) => <TabLink key={s.label} {...s} />)}
         {canLog ? (
-          <Link to="/sessions/new" aria-label="Log session" className="flex items-center justify-center">
+          <Link to={logTo} aria-label="Log session" className="flex items-center justify-center">
             <span className="flex size-10 items-center justify-center rounded-full bg-accent text-white shadow-sm"><Plus size={20} /></span>
           </Link>
         ) : coaching ? <TabLink to="/coaching" label="Athletes" icon={Users} /> : <span />}

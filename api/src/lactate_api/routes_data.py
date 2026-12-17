@@ -25,8 +25,8 @@ def athletes(user: User = Depends(current_user), db: Session = Depends(db_dep)):
     coached = db.scalars(select(User).join(CoachLink, CoachLink.athlete_id == User.id)
                          .where(CoachLink.coach_id == user.id, CoachLink.status == "active")
                          .order_by(User.display_name)).all()
-    return {"athletes": [{"id": a.id, "displayName": a.display_name or a.email, "self": a.id == user.id}
-                         for a in [user, *coached]]}
+    return {"athletes": [{"id": a.id, "displayName": a.display_name or a.email, "self": a.id == user.id,
+                          "managed": a.managed_by_id == user.id} for a in [user, *coached]]}
 
 
 # ---------- watch files ----------

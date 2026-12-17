@@ -5,7 +5,7 @@ import type { SessionRecord } from "./sessions";
 import type { SessionSummary } from "./types";
 
 /** Whose data the pages show: the user's own (base "") or a coached athlete's (base "/athletes/<id>", read only). */
-export interface AthleteScope { athleteId: string; base: string; canEdit: boolean; name: string | null }
+export interface AthleteScope { athleteId: string; base: string; canEdit: boolean; name: string | null; /** Coach enters this athlete's data. */ managed?: boolean }
 export const ScopeContext = createContext<AthleteScope>({ athleteId: "", base: "", canEdit: false, name: null });
 export const useScope = () => useContext(ScopeContext);
 

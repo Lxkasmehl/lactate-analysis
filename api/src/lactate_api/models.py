@@ -46,6 +46,9 @@ class User(TimestampMixin, Base):
     # Explicit consent to processing health data (GDPR Art. 9), required before storing training data
     health_data_consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Athlete profile a coach keeps for someone without an account: no password, a placeholder address under .invalid
+    # (never receives mail), deleted with the coach's account. The coach confirmed the athlete's consent.
+    managed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
 
 class AuthSession(TimestampMixin, Base):

@@ -4,6 +4,7 @@
     lactate-admin create-user --email a@b.c --name "Name" [--admin]   (password from stdin or prompt)
     lactate-admin set-password --email a@b.c
     lactate-admin import-sheet --email a@b.c --source <xlsx path or Google Sheets link> [--replace]
+    lactate-admin demo-athletes --coach a@b.c [--count 6] [--remove]   (made-up athletes for the coach views)
 """
 from __future__ import annotations
 
@@ -83,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--email", required=True)
     p.add_argument("--source", required=True)
     p.add_argument("--replace", action="store_true", help="delete the user's sessions and cycles first")
+    p = sub.add_parser("demo-athletes")
+    p.add_argument("--coach", required=True)
+    p.add_argument("--count", type=int, default=6)
+    p.add_argument("--remove", action="store_true", help="delete this coach's demo athletes instead")
     args = parser.parse_args(argv)
 
     url = get_settings().database_url
@@ -108,6 +113,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "import-sheet":
             n = import_sheet(db, _user(db, args.email), args.source, args.replace)
             print(f"Imported {n} sessions; a model fit is queued.")
+        elif args.cmd == "demo-athletes":
+            from . import demo
+            coach = _user(db, args.coach)
+            if args.remove:
+                print(f"Removed {demo.remove(db, coach)} demo athletes.")
+            else:
+                names = demo.create(db, coach, max(1, min(args.count, len(demo.PROFILES))))
+                print(f"Created {', '.join(names)}; their fits are queued (a few minutes each, one after another).")
         db.commit()
     return 0
 

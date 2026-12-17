@@ -72,6 +72,9 @@ def athlete_for_read(athlete_id: str, user: User = Depends(current_user), db: Se
 def athlete_for_write(athlete_id: str, user: User = Depends(current_user), db: Session = Depends(db_dep)) -> User:
     """Only athletes edit their own data (coaches read)."""
     if user.id != athlete_id:
+        managed = db.get(User, athlete_id)
+        if managed is not None and managed.managed_by_id == user.id:
+            return managed  # a profile the coach keeps for an athlete without an account
         if can_view(db, user, athlete_id):
             raise HTTPException(status_code=403, detail="Only the athlete can change this.")
         raise HTTPException(status_code=404, detail="Not found.")

@@ -25,7 +25,7 @@ export function AthleteArea() {
         <Route index element={<Overview />} />
         <Route path="planner" element={<WithSummary title="Planner" sub="Pace per rep for a target lactate, from your own data.">{(s) => <PlannerView s={s} />}</WithSummary>} />
         <Route path="sessions" element={<SessionList />} />
-        {canEdit && <Route path="sessions/new" element={<SessionEdit />} />}
+        {canEdit && <Route path="sessions/new" element={<SessionEdit isNew />} />}
         {canEdit && <Route path="sessions/:id/edit" element={<SessionEdit />} />}
         <Route path="sessions/:id" element={<SessionDetail />} />
         <Route path="insights" element={<Navigate to="factors" replace />} />
@@ -123,7 +123,7 @@ function Overview() {
       title="Overview"
       top={!base && <FeedbackInvite dismissKey={athleteId} />}
       sub={data?.summary && <>{data.summary.data_summary.n_sessions} sessions · {data.summary.data_summary.date_range[0]} to {data.summary.data_summary.date_range[1]}{updated && ` · updated ${updated}`}</>}
-      actions={canEdit && <Link to="/sessions/new" className="hidden items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110 sm:inline-flex lg:hidden"><Plus size={15} /> Log session</Link>}
+      actions={canEdit && <Link to={link(base, "/sessions/new")} className="hidden items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110 sm:inline-flex lg:hidden"><Plus size={15} /> Log session</Link>}
     >
       {(s) => (
         <div className="grid gap-4 [&>*]:min-w-0">
@@ -202,13 +202,13 @@ function SessionList() {
       <PageHeader
         title="Sessions"
         sub={data && `${sessions.length} sessions · click one for details and comparisons`}
-        actions={canEdit && <Link to="/sessions/new" className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110"><Plus size={15} /> Log session</Link>}
+        actions={canEdit && <Link to={link(base, "/sessions/new")} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110"><Plus size={15} /> Log session</Link>}
       />
       {analysis?.pending && <FitProgress pending={analysis.pending} shown={analysis.run} />}
       {isLoading && <Skeleton className="h-96" />}
       {error && <p className="text-warn">{(error as Error).message}</p>}
       {data && (sessions.length === 0 ? (
-        <Empty>{canEdit ? <>No sessions yet. <Link to="/sessions/new" className="text-accent">Log your first one</Link>, or confirm a workout in the Telegram bot.</> : "No sessions yet."}</Empty>
+        <Empty>{canEdit ? <>No sessions yet. <Link to={link(base, "/sessions/new")} className="text-accent">Log the first one</Link>{base ? "." : ", or confirm a workout in the Telegram bot."}</> : "No sessions yet."}</Empty>
       ) : (
         <Panel bodyClass="p-0">
           <ul className="divide-y divide-[var(--border)] md:hidden">

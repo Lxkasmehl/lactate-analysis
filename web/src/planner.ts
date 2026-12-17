@@ -63,7 +63,18 @@ export interface PlanRow {
 
 const range = (values: number[]): Range => ({ med: quantile(values, 0.5), lo: quantile(values, 0.1), hi: quantile(values, 0.9) });
 
-export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions): PlanRow[] {
+/** Per model draw: the pace that gives the target lactate at each rep (even pacing), and each draw's lactate curve. */
+export interface PlanDraws {
+  reps: PlannedRep[];
+  perRep: { pace: number[]; hr: number[]; time: number[] }[];
+  curve: { b: number; steep: number }[];
+}
+
+/** Lactate a draw expects at `pace` when `even` is its pace for the target `lactate` (along that draw's curve). */
+export const lactateAt = (curve: { b: number; steep: number }, lactate: number, even: number, pace: number) =>
+  curve.b + (lactate - curve.b) * Math.exp(curve.steep * (even - pace));
+
+export function planDraws(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions): PlanDraws {
   const reps = parseWorkout(opts.workout);
   const K = Object.fromEntries(P.factor_keys.map((k, i) => [k, i])) as Record<string, number>;
   const ST = P.standard;
@@ -128,6 +139,11 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
       }
     });
   }
+  return { reps, perRep, curve };
+}
+
+export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions): PlanRow[] {
+  const { reps, perRep, curve } = planDraws(P, HR, opts);
   const paces = perRep.map((r) => range(r.pace));
   const n = reps.length;
   return reps.map((rep, j) => {
@@ -136,10 +152,7 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
     const f = opts.pacing === "build" && n > 1 ? 1 - j / (n - 1) : 0;
     const planned = p.med + f * (p.hi - p.med);
     // In each draw the target is hit at that draw's pace; a slower pace lowers lactate along that draw's curve.
-    const perDraw = perRep[j].pace.map((even, d) => {
-      const { b, steep } = curve[d];
-      return b + (opts.lactate - b) * Math.exp(steep * (even - planned));
-    });
+    const perDraw = perRep[j].pace.map((even, d) => lactateAt(curve[d], opts.lactate, even, planned));
     const time = rep.timeS ?? ((rep.distM as number) * planned) / 1000;
     // Heart rate follows the lactate actually expected, so a slower first rep also gets a lower guide.
     const hr = HR && (f === 0 ? range(perRep[j].hr) : range(perRep[j].hr.map((h, d) =>

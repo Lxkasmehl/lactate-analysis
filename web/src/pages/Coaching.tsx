@@ -1,14 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { AddAthlete, AthleteTable, Compare, Groups, ManagedActions, type CoachAthlete } from "./CoachTools";
 import { api } from "../api";
 import { Button, Card, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Spinner } from "../components/ui";
-import { pace } from "../format";
 
-interface LinkItem { id: string; status: "pending" | "active"; name: string; email: string; since: string }
+interface LinkItem { id: string; status: "pending" | "active"; name: string; email: string; since: string; managed?: boolean }
 interface Links { myCoaches: LinkItem[]; myAthletes: LinkItem[] }
-interface Band { median: number; lo95: number; hi95: number }
-interface OverviewAthlete { id: string; name: string; lastSession: string | null; headline: string | null; current: Record<string, Band> | null }
 
 export const useLinks = () => useQuery({ queryKey: ["links"], queryFn: () => api<Links>("/api/coaching/links") });
 
@@ -21,30 +19,43 @@ function useInvalidate() {
   };
 }
 
-/** The coach's page: every athlete who shared their data, with the latest numbers. */
+/** The coach's page: every athlete side by side, a comparison over time, and training groups for a session. */
 export function Coaching() {
-  const { data, isLoading } = useQuery({ queryKey: ["overview"], queryFn: () => api<{ athletes: OverviewAthlete[] }>("/api/coaching/overview") });
+  const { data, isLoading } = useQuery({ queryKey: ["overview"], queryFn: () => api<{ athletes: CoachAthlete[] }>("/api/coaching/overview") });
+  const invalidate = useInvalidate();
+  const athletes = data?.athletes ?? [];
+  const tabs = [["", "Athletes"], ["compare", "Compare"], ["groups", "Groups"]] as const;
   return (
     <>
-      <PageHeader title="Athletes" sub="Athletes who share their analysis with you. You can read everything but change nothing." />
-      {isLoading ? <Spinner /> : data!.athletes.length === 0 ? (
-        <Card className="mb-10 max-w-2xl"><Note className="mb-0">Nobody yet. Ask your athletes to send you an invite link (Account → Coaches), or ask them below.</Note></Card>
-      ) : (
-        <div className="mb-10 grid gap-3 sm:grid-cols-2">
-          {data!.athletes.map((a) => (
-            <Link key={a.id} to={`/athletes/${a.id}`} className="rounded-lg border border-line bg-card p-4 transition hover:border-accent">
-              <div className="mb-1 font-semibold">{a.name}</div>
-              {a.current ? (
-                <div className="mb-1 text-sm tabular-nums">
-                  2 mmol/L <strong>{pace(a.current["2.0"]?.median)}</strong> · 3 mmol/L <strong>{pace(a.current["3.0"]?.median)}</strong>
+      <PageHeader title="Athletes" sub="Your athletes side by side. Athletes with an account share read only; you enter the data of those without one." />
+      <nav className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
+        {tabs.map(([k, label]) => (
+          <NavLink key={k} to={k ? `/coaching/${k}` : "/coaching"} end
+            className={({ isActive }) => `-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-[13px] ${isActive ? "border-accent font-medium text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      {isLoading ? <Spinner /> : (
+        <Routes>
+          <Route path="compare" element={<Compare athletes={athletes} />} />
+          <Route path="groups" element={<Groups athletes={athletes} />} />
+          <Route path="*" element={
+            <>
+              {athletes.length === 0 ? (
+                <Card className="mb-10 max-w-2xl"><Note className="mb-0">Nobody yet. Ask your athletes to send you an invite link (Account → Coaches), ask them below, or add an athlete without an account.</Note></Card>
+              ) : (
+                <div className="mb-10">
+                  <AthleteTable athletes={athletes}
+                    actions={athletes.some((a) => a.managed) ? (a) => a.managed && <ManagedActions a={a} onDone={invalidate} /> : undefined} />
                 </div>
-              ) : <div className="mb-1 text-sm text-ink-3">No analysis yet</div>}
-              <div className="text-xs text-ink-3">{a.lastSession ? `Last session ${a.lastSession}` : "No sessions yet"}</div>
-            </Link>
-          ))}
-        </div>
+              )}
+              <AddAthlete onDone={invalidate} />
+              <AskAthlete />
+            </>
+          } />
+        </Routes>
       )}
-      <AskAthlete />
     </>
   );
 }
@@ -86,7 +97,7 @@ function LinkList({ title, items, action, accept }: { title: string; items: Link
       <ul className="divide-y divide-[var(--border)]">
         {items.map((l) => (
           <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-            <span>{l.name} <Muted>· {l.email}{l.status === "active" ? ` · since ${l.since}` : ""}</Muted></span>
+            <span>{l.name} <Muted>· {l.managed ? "no account" : l.email}{l.status === "active" ? ` · since ${l.since}` : ""}</Muted></span>
             <span className="flex gap-2">
               {accept && <Button onClick={() => ok.mutate(l.id)}>Accept</Button>}
               <Button variant={accept ? "ghost" : "danger"} onClick={() => (accept || confirm(`${action}: ${l.name}?`)) && end.mutate(l.id)}>{action}</Button>
@@ -108,7 +119,8 @@ export function CoachesSection() {
     onSuccess: (r) => { setUrl(r.url); setCopied(false); },
   });
   const coaches = data?.myCoaches ?? [];
-  const athletes = data?.myAthletes.filter((l) => l.status === "active") ?? [];
+  // Athletes without an account are managed on the coach page, not here.
+  const athletes = data?.myAthletes.filter((l) => l.status === "active" && !l.managed) ?? [];
   return (
     <Section title="Coaches">
       <Note>A coach can read your sessions and analysis, never change them. You decide who, and can stop it at any time.</Note>
