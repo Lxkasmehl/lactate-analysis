@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, type User } from "../api";
 import { useSetUser } from "../auth";
-import { useConfig } from "../config";
+import { peekInvite, rememberInvite, useConfig } from "../config";
 import { Button, Card, Check, ErrorText, Field, Input, Note, Select, Spinner, MIN_PASSWORD, PASSWORD_HINT, PasswordInput } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 
@@ -40,7 +40,7 @@ export function Register() {
     e.preventDefault();
     setBusy(true); setError("");
     try {
-      await api("/api/auth/register", { method: "POST", json: f });
+      await api("/api/auth/register", { method: "POST", json: { ...f, invite: peekInvite() ?? undefined } });
       setSent(true);
     } catch (err) {
       setError((err as Error).message);
@@ -101,6 +101,9 @@ export function Verify() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
   useOnce(() => {
+    // A coach invite from the sign-up travels in the link; App accepts it once signed in.
+    const invite = params.get("invite");
+    if (invite) rememberInvite(invite);
     api<{ user: User }>("/api/auth/verify", { method: "POST", json: { token: token(params) } })
       .then((r) => { setUser(r.user); navigate("/", { replace: true }); })
       .catch((e: Error) => setError(e.message));

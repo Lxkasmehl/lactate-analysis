@@ -98,6 +98,23 @@ def test_coach_invite_link(make_user, client_for):
     assert c.get(f"/api/athletes/{athlete.id}/sessions").status_code == 404
 
 
+def test_invite_survives_sign_up_on_another_device(make_user, client_for, outbox):
+    athlete = make_user("athlete@example.com")
+    invite = client_for(athlete).post("/api/coaching/invites").json()["url"].split("token=")[1]
+    c = client_for()
+    body = {"email": "coach@example.com", "password": "long enough pw", "acceptPrivacy": True}
+    assert c.post("/api/auth/register", json={**body, "invite": "bad token!"}).status_code == 422
+    assert c.post("/api/auth/register", json={**body, "invite": invite}).status_code == 202
+    text = outbox[-1].get_content()
+    assert f"&invite={invite}" in text
+    assert c.post("/api/auth/verify", json={"token": link_token(outbox[-1])}).status_code == 200
+    assert c.post("/api/coaching/invites/accept", json={"token": re.search(r"invite=([\w-]+)", text).group(1)}).status_code == 200
+    assert c.get(f"/api/athletes/{athlete.id}/sessions").status_code == 200
+    # signing up again with a known address points to the invite instead
+    c.post("/api/auth/register", json={**body, "invite": invite})
+    assert outbox[-1]["Subject"] == "You already have an account" and f"/coach-invite?token={invite}" in outbox[-1].get_content()
+
+
 def test_coach_request_needs_acceptance(make_user, client_for, outbox):
     athlete, coach, other = make_user("athlete@example.com"), make_user("coach@example.com"), make_user("x@example.com")
     a, c = client_for(athlete), client_for(coach)

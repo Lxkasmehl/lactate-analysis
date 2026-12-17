@@ -48,11 +48,15 @@ def _redeem(db: Session, kind: str, token: str) -> User:
     return db.get(User, entry.user_id)
 
 
-def _send_verification(background: BackgroundTasks, db: Session, settings: Settings, user: User) -> None:
+def _send_verification(background: BackgroundTasks, db: Session, settings: Settings, user: User,
+                       invite: str | None = None) -> None:
     token = _issue(db, user, "verify", VERIFY_TTL)
+    # A coach invite opened before signing up travels in the link, so it also works when the mail is opened
+    # on another device; the app accepts it right after the confirmation.
+    link = _link(settings, "/verify", token) + (f"&invite={invite}" if invite else "")
     background.add_task(mail.send, settings, user.email, "Confirm your e-mail address",
                         "Hi,\n\nplease confirm your e-mail address for the Lactate app:\n\n"
-                        f"{_link(settings, '/verify', token)}\n\nThe link is valid for 3 days. "
+                        f"{link}\n\nThe link is valid for 3 days. "
                         "If you didn't sign up, ignore this mail; nothing happens without the confirmation.")
 
 
@@ -83,6 +87,7 @@ class RegisterIn(BaseModel):
     displayName: str = Field(default="", max_length=100)
     units: str = Field(default="km", pattern="^(km|mi)$")
     acceptPrivacy: bool
+    invite: str | None = Field(default=None, max_length=200, pattern=r"^[\w-]+$")
 
 
 @router.post("/auth/register", status_code=202)
@@ -104,14 +109,16 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks, db
                     password_hash=hash_password(body.password))
         db.add(user)
         db.flush()
-        _send_verification(background, db, settings, user)
+        _send_verification(background, db, settings, user, body.invite)
     elif existing.email_verified_at is None:
-        _send_verification(background, db, settings, existing)
+        _send_verification(background, db, settings, existing, body.invite)
     else:
         # Same answer either way, so the form doesn't reveal who has an account.
+        invite = (f"\n\nTo accept the coach invite you opened, sign in and then open:\n\n"
+                  f"{_link(settings, '/coach-invite', body.invite)}") if body.invite else ""
         background.add_task(mail.send, settings, email, "You already have an account",
                             "Hi,\n\nsomeone (probably you) tried to sign up with this address, but it already has an "
-                            f"account. Sign in at {settings.expected_origin}/ or reset your password there.")
+                            f"account. Sign in at {settings.expected_origin}/ or reset your password there.{invite}")
     return {"ok": True}
 
 

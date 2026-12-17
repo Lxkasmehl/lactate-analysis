@@ -12,6 +12,8 @@ export function useConfig() {
 /** Invite link opened before signing in: remembered (also across tabs, e.g. the confirmation mail) until signed in. */
 const INVITE_KEY = "lactate.coachInvite";
 export const rememberInvite = (token: string) => localStorage.setItem(INVITE_KEY, token);
+/** Sent along when signing up, so the confirmation link carries it (works on another device too). */
+export const peekInvite = () => localStorage.getItem(INVITE_KEY);
 export const takeInvite = () => {
   const t = localStorage.getItem(INVITE_KEY);
   localStorage.removeItem(INVITE_KEY);
