@@ -10,7 +10,7 @@ import type { Summary } from "../types";
 import { Button, Empty, Explain, Muted, PageHeader, Panel, Pill, Skeleton, Spinner, Stat, TableWrap } from "../components/ui";
 import { FeedbackInvite } from "../components/Feedback";
 import { PlannerView } from "../report/Planner";
-import { BreakPrompt, CorrectionNote, TrainingTab } from "../report/Training";
+import { CorrectionNote, TrainingCheck, TrainingTab } from "../report/Training";
 import { Curve, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
 import { SessionEdit } from "./SessionEdit";
 
@@ -133,7 +133,7 @@ function Overview() {
             <StandardConditions s={s} />
           </Panel>
           {corr && corr.median_s >= 2 && <CorrectionNote c={corr} />}
-          {corr && canEdit && <BreakPrompt c={corr} toTraining={link(base, "/insights/training")} />}
+          {corr && <TrainingCheck c={corr} />}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [&>*]:min-w-0">
             <Panel title="Fitness trend" aside="pace at 2.0 and 3.0 mmol/L, standard conditions" bodyClass="p-2">
               <TrendChart s={s} height={380} />

@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, Watch } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import type { Data, Layout } from "plotly.js-dist-min";
 import { api, type Correction, type PhaseRef } from "../api";
 import { useScope } from "../data";
@@ -20,7 +19,18 @@ interface Week { week_start: string; km: number; minutes: number; runs: number; 
 interface Cycle { id: string; label: string; start_date: string; end_date: string | null }
 
 const KIND_LABEL = { break: "Break (no running)", easy: "Easy running only (no workouts)" } as const;
-const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const thisYear = new Date().getFullYear();
+/** "5 Dec", with the year when it isn't this year: "9 May 2024". */
+const day = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00`);
+  return d.toLocaleDateString(undefined, d.getFullYear() === thisYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+};
+const isoToday = () => new Date().toLocaleDateString("en-CA");
+const addDays = (iso: string, n: number) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString("en-CA");
+};
 const span = (p: PhaseRef) => (p.end_date ? `${day(p.start_date)} to ${day(p.end_date)}` : `since ${day(p.start_date)}`);
 /** s/km in the user's unit, one decimal under 10. */
 const sec = (s: number) => { const v = perUnit(s); return v < 9.95 ? v.toFixed(1) : v.toFixed(0); };
@@ -36,17 +46,19 @@ export function correctionReason(c: Correction): string {
 /** "Since your last measurement on 18 Nov: about 2 s/km slower (80%: 1 to 4), because of a break 6 Dec to 13 Dec." */
 export function CorrectionNote({ c, applied, onToggle }: { c: Correction; applied?: boolean; onToggle?: (v: boolean) => void }) {
   const reason = correctionReason(c);
+  const { canEdit, name } = useScope();
+  const whose = canEdit ? "your" : name ? `${name}'s` : "the athlete's";
   return (
     <div role="note" className="rounded-lg border border-[var(--series-2)]/40 bg-card px-4 py-3 text-[13px]">
       <p>
         <span className="font-medium">
-          {c.since === c.last_measurement ? `Since your last measurement on ${day(c.since)}` : `Compared with before the break (measured ${day(c.since)})`}:
+          {c.since === c.last_measurement ? `Since ${whose} last measurement on ${day(c.since)}` : `Compared with before the break (measured ${day(c.since)})`}:
           about {sec(c.median_s)} {sPer()} slower
         </span>{" "}
         <span className="text-ink-2">(80%: {sec(c.lo_s)} to {sec(c.hi_s)}){reason && `, because of ${reason}`}.</span>
       </p>
       <p className="mt-1 text-xs text-ink-3">
-        Estimated from {c.basis === "watch" ? "your watch data" : "what you entered"} with typical detraining rates: a break
+        Estimated from {c.basis === "watch" ? `${whose} watch data (found automatically)` : canEdit ? "what you entered" : "what the athlete entered"} with typical detraining rates: a break
         costs fitness, easy running alone brings only part of it back, workouts bring it back within a few weeks.
         {onToggle && <> The paces {applied ? `use the cautious end (${sec(c.hi_s)} ${sPer()} slower)` : "ignore it"}.</>}
       </p>
@@ -69,8 +81,11 @@ export function useTraining(athleteId: string) {
 
 function weeklyChart(weeks: Week[], phases: Phase[], c: C, key: "km" | "efficiency"): { data: Data[]; layout: Partial<Layout> } {
   const shown = weeks.filter((w) => key === "km" || w.efficiency != null);
-  const shapes = phases.map((p) => ({
-    type: "rect" as const, xref: "x" as const, yref: "paper" as const, x0: p.start_date, x1: p.end_date ?? new Date().toISOString().slice(0, 10),
+  const from = weeks[0]?.week_start ?? isoToday();
+  const to = addDays(isoToday(), 3);
+  // Only phases in the shown weeks, so old ones don't stretch the axis
+  const shapes = phases.filter((p) => (p.end_date ?? to) >= from).map((p) => ({
+    type: "rect" as const, xref: "x" as const, yref: "paper" as const, x0: p.start_date < from ? from : p.start_date, x1: p.end_date ?? isoToday(),
     y0: 0, y1: 1, line: { width: 0 }, fillcolor: rgba(c.s2, p.kind === "break" ? 0.18 : 0.08), layer: "below" as const,
   }));
   const data: Data[] = key === "km"
@@ -82,22 +97,32 @@ function weeklyChart(weeks: Week[], phases: Phase[], c: C, key: "km" | "efficien
     data,
     layout: {
       margin: { l: 48, r: 12, t: 8, b: 32 }, showlegend: false, shapes, bargap: 0.15,
-      xaxis: { type: "date" }, yaxis: { title: { text: key === "km" ? "km per week" : "m per heartbeat" }, rangemode: key === "km" ? "tozero" : "normal" },
+      xaxis: { type: "date", range: [addDays(from, -4), to] }, yaxis: { title: { text: key === "km" ? "km per week" : "m per heartbeat" }, rangemode: key === "km" ? "tozero" : "normal" },
     },
   };
 }
 
 export function TrainingTab({ s }: { s: Summary }) {
-  const { athleteId, canEdit } = useScope();
+  const { athleteId, canEdit, name } = useScope();
   const { data, isLoading } = useTraining(athleteId);
   const phases = data?.phases ?? [];
   const weeks = data?.weeks ?? [];
   const recent = weeks.slice(-78); // about a year and a half
+  const watch = weeks.length > 0;
+  const who = name ?? "This athlete";
   return (
     <div className="grid gap-4 [&>*]:min-w-0">
+      {!canEdit && !isLoading && (
+        <div role="note" className="flex gap-2 rounded-lg border border-line bg-card px-4 py-3 text-[13px] text-ink-2">
+          <Watch size={15} className="mt-0.5 shrink-0 text-ink-3" />
+          {watch
+            ? <span><span className="font-medium text-ink">{who}'s watch is connected:</span> breaks and weeks without workouts are found automatically, so the planner adjusts after a break without anything entered. Athletes without a watch connection enter breaks by hand, so theirs may be missing.</span>
+            : <span><span className="font-medium text-ink">No watch connection for {who}:</span> only breaks the athlete entered count. If you know about a break that isn't listed, the paces after it are likely too fast; ask them to enter it.</span>}
+        </div>
+      )}
       {recent.length > 0 && (
         <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-          <Panel title="Running per week" aside={<span className="inline-flex items-center gap-1"><Watch size={13} /> from your watch · shaded: breaks, easy only</span>} bodyClass="p-2">
+          <Panel title="Running per week" aside={<span className="inline-flex items-center gap-1"><Watch size={13} /> from {canEdit ? "your" : "the"} watch · shaded: breaks, easy only</span>} bodyClass="p-2">
             <Plot label="Kilometers per week" height={260} build={(c) => weeklyChart(recent, phases, c, "km")} />
           </Panel>
           <Panel title="Easy-run efficiency" aside="meters per heartbeat, runs of 5 km or more" bodyClass="p-2">
@@ -161,17 +186,21 @@ function PhasesPanel({ phases, canEdit, loading }: { phases: Phase[]; canEdit: b
       qc.invalidateQueries({ queryKey: ["analysis", athleteId] });
     },
   });
-  const shown = [...phases].sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const [showOld, setShowOld] = useState(false);
+  const sorted = [...phases].sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const cutoff = addDays(isoToday(), -365);
+  const older = sorted.filter((p) => (p.end_date ?? "9999") < cutoff);
+  const shown = showOld ? sorted : sorted.filter((p) => !older.includes(p));
   return (
     <Panel title="Breaks and easy running" aside="the planner accounts for them">
       <p className="mb-3 max-w-[78ch] text-[13px] text-ink-2">
-        Lactate measurements rarely happen right after a break, so the app can't see one in your lactate data. Tell it here: a
+        Lactate measurements rarely happen right after a break, so the app can't see one in the lactate data. Tell it here: a
         break is time without running (injury, illness, off-season); easy running only means running without workouts, e.g.
         the base weeks after a break. Less volume with workouts doesn't need an entry.
-        {phases.some((p) => p.source !== "manual") && " Entries with a watch icon come from your watch data; an entry of your own wins where they overlap."}
+        {phases.some((p) => p.source !== "manual") && " Entries with a watch icon were found in the watch data (3 or more days without running, and weeks without a workout after a break); an own entry wins where they overlap."}
       </p>
       {canEdit && editing === "new" && <div className="mb-3"><PhaseForm onDone={() => setEditing(null)} /></div>}
-      {loading ? null : shown.length === 0 ? <p className="text-[13px] text-ink-3">Nothing entered.</p> : (
+      {loading ? null : shown.length === 0 && older.length === 0 ? <p className="text-[13px] text-ink-3">Nothing entered.</p> : (
         <ul className="divide-y divide-line">
           {shown.map((p) => (
             <li key={p.id} className="py-2">
@@ -192,6 +221,13 @@ function PhasesPanel({ phases, canEdit, loading }: { phases: Phase[]; canEdit: b
               )}
             </li>
           ))}
+          {older.length > 0 && (
+            <li className="py-2">
+              <button className="text-[13px] text-accent hover:underline" onClick={() => setShowOld(!showOld)}>
+                {showOld ? "Hide older entries" : `Show ${older.length} older ${older.length === 1 ? "entry" : "entries"} (more than a year ago)`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {canEdit && editing !== "new" && <Button variant="ghost" className="mt-3" onClick={() => setEditing("new")}><Plus size={14} /> Add a break or easy running</Button>}
@@ -274,19 +310,136 @@ function SeasonsPanel({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-/** For athletes without watch data: after three weeks without a measurement, ask whether anything changed. */
-export function BreakPrompt({ c, toTraining }: { c: Correction; toTraining: string }) {
+/** For athletes without watch data, on the Overview: after three weeks without a measurement, ask how training went
+ * (a few taps instead of a form); while an entered break or easy-only stretch is open, ask whether it's still going. */
+export function TrainingCheck({ c }: { c: Correction }) {
+  const { athleteId, canEdit } = useScope();
+  const { data } = useTraining(athleteId);
+  const qc = useQueryClient();
+  const [step, setStep] = useState<"ask" | "break" | "easy">("ask");
+  const [f, setF] = useState({ from: "", runAgain: "", after: "workouts" as "workouts" | "easy", firstWorkout: "", easySince: "" });
+  const [error, setError] = useState("");
+  const [, rerender] = useState(0);
+  const save = useMutation({
+    mutationFn: async (calls: { url: string; method: string; json?: unknown }[]) => {
+      for (const call of calls) await api(call.url, { method: call.method, json: call.json });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["training", athleteId] });
+      qc.invalidateQueries({ queryKey: ["analysis", athleteId] });
+      setStep("ask");
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  if (!canEdit || c.basis === "watch" || !data) return null;
+  const today = isoToday();
+  const base = `/api/athletes/${athleteId}/phases`;
+  const snoozed = (key: string) => (localStorage.getItem(key) ?? "") >= today;
+  const snooze = (key: string, days: number) => { localStorage.setItem(key, addDays(today, days)); rerender((n) => n + 1); };
+  const card = "rounded-lg border border-line bg-card px-4 py-3 text-[13px]";
+  const chip = (on: boolean) => `rounded-md border px-2.5 py-1.5 text-[13px] ${on ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover"}`;
+  const dateInput = (value: string, set: (v: string) => void, opts: { min?: string; required?: boolean } = {}) => (
+    <Input type="date" value={value} max={today} min={opts.min} required={opts.required} onChange={(e) => set(e.target.value)} className="w-[10.5rem]" />
+  );
+
+  // 1. An entered break or easy-only stretch that is still open: is it still going?
+  const open = data.phases.find((p) => p.source === "manual" && p.end_date === null);
+  if (open) {
+    const key = `lactate.trainingCheck.${open.id}`;
+    if (snoozed(key)) return null;
+    const isBreak = open.kind === "break";
+    const end = (until: string) => {
+      const last = addDays(until, -1);
+      return last < open.start_date
+        ? { url: `${base}/${open.id}`, method: "DELETE" }
+        : { url: `${base}/${open.id}`, method: "PUT", json: { kind: open.kind, start_date: open.start_date, end_date: last, note: open.note } };
+    };
+    const back = f.runAgain || today;
+    return (
+      <form className={card} onSubmit={(e: FormEvent) => {
+        e.preventDefault(); setError("");
+        const calls: { url: string; method: string; json?: unknown }[] = [end(back)];
+        if (isBreak && f.after === "easy") calls.push({ url: base, method: "POST", json: { kind: "easy", start_date: back, end_date: null, note: "" } });
+        save.mutate(calls);
+      }}>
+        <p className="font-medium">{isBreak ? `Still on your break (since ${day(open.start_date)})?` : `Still only easy running (since ${day(open.start_date)})?`}</p>
+        <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2">
+          <Button type="button" variant="ghost" onClick={() => snooze(key, 7)}>{isBreak ? "Yes, still off" : "Yes, still easy"}</Button>
+          <span className="text-ink-3">or</span>
+          <Field label={isBreak ? "Running again since" : "Workouts again since"}>{dateInput(f.runAgain || today, (v) => setF({ ...f, runAgain: v }), { min: open.start_date })}</Field>
+          {isBreak && (
+            <div className="flex gap-1">
+              <button type="button" className={chip(f.after === "workouts")} onClick={() => setF({ ...f, after: "workouts" })}>with workouts</button>
+              <button type="button" className={chip(f.after === "easy")} onClick={() => setF({ ...f, after: "easy" })}>only easy so far</button>
+            </div>
+          )}
+          <Button type="submit" disabled={save.isPending}>Save</Button>
+        </div>
+        <ErrorText>{error}</ErrorText>
+      </form>
+    );
+  }
+
+  // 2. Three weeks or more since the last measurement and nothing entered for that time: ask once.
   const key = `lactate.breakPrompt.${c.last_measurement}`;
-  const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "no");
-  if (hidden || c.basis !== "phases" || c.days < 21 || c.phases.length > 0) return null;
+  const covered = data.phases.some((p) => p.source === "manual" && (p.end_date ?? today) >= c.last_measurement);
+  if (c.days < 21 || covered || localStorage.getItem(key) === "no") return null;
+  const asUsual = () => { localStorage.setItem(key, "no"); rerender((n) => n + 1); };
+
+  const submitBreak = () => {
+    const calls: { url: string; method: string; json?: unknown }[] = [];
+    const running = f.runAgain || null;
+    calls.push({ url: base, method: "POST", json: { kind: "break", start_date: f.from, end_date: running ? addDays(running, -1) : null, note: "" } });
+    if (running) {
+      const first = f.after === "workouts" ? f.firstWorkout || running : null;
+      if (first === null) calls.push({ url: base, method: "POST", json: { kind: "easy", start_date: running, end_date: null, note: "" } });
+      else if (first > running) calls.push({ url: base, method: "POST", json: { kind: "easy", start_date: running, end_date: addDays(first, -1), note: "" } });
+    }
+    save.mutate(calls);
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-card px-4 py-3 text-[13px]">
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">Any break or weeks without workouts since your last measurement on {day(c.last_measurement)}?</span>{" "}
-        <span className="text-ink-2">Then the planner can account for it.</span>
-      </span>
-      <Link to={toTraining} className="rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:brightness-110">Enter it</Link>
-      <button className="text-ink-2 hover:text-ink" onClick={() => { localStorage.setItem(key, "no"); setHidden(true); }}>No, trained as usual</button>
+    <div className={card}>
+      <p className="font-medium">How was your training since your last measurement on {day(c.last_measurement)}?</p>
+      <p className="text-xs text-ink-3">A break or weeks without workouts cost fitness the lactate data can't see yet; the planner then suggests slower paces.</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" className={chip(false)} onClick={asUsual}>As usual, with workouts</button>
+        <button type="button" className={chip(step === "break")} onClick={() => setStep("break")}>I took a break</button>
+        <button type="button" className={chip(step === "easy")} onClick={() => setStep("easy")}>Only easy running</button>
+      </div>
+      {step === "break" && (
+        <form className="mt-3 grid gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); setError(""); submitBreak(); }}>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="No running from">{dateInput(f.from, (v) => setF({ ...f, from: v }), { min: c.last_measurement, required: true })}</Field>
+            <Field label="Running again since (empty = still off)">{dateInput(f.runAgain, (v) => setF({ ...f, runAgain: v }), { min: f.from || c.last_measurement })}</Field>
+          </div>
+          {f.runAgain && (
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="grid gap-1">
+                <span className="text-xs text-ink-2">Since then</span>
+                <div className="flex gap-1">
+                  <button type="button" className={chip(f.after === "workouts")} onClick={() => setF({ ...f, after: "workouts" })}>Workouts again</button>
+                  <button type="button" className={chip(f.after === "easy")} onClick={() => setF({ ...f, after: "easy" })}>Only easy so far</button>
+                </div>
+              </div>
+              {f.after === "workouts" && (
+                <Field label="First workout on">{dateInput(f.firstWorkout || f.runAgain, (v) => setF({ ...f, firstWorkout: v }), { min: f.runAgain })}</Field>
+              )}
+            </div>
+          )}
+          <div className="flex items-center gap-2"><Button type="submit" disabled={save.isPending || !f.from}>Save</Button><ErrorText>{error}</ErrorText></div>
+        </form>
+      )}
+      {step === "easy" && (
+        <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(e: FormEvent) => {
+          e.preventDefault(); setError("");
+          save.mutate([{ url: base, method: "POST", json: { kind: "easy", start_date: f.easySince, end_date: null, note: "" } }]);
+        }}>
+          <Field label="No workouts since">{dateInput(f.easySince, (v) => setF({ ...f, easySince: v }), { min: c.last_measurement, required: true })}</Field>
+          <Button type="submit" disabled={save.isPending || !f.easySince}>Save</Button>
+          <ErrorText>{error}</ErrorText>
+        </form>
+      )}
     </div>
   );
 }
