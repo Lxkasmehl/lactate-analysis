@@ -53,7 +53,7 @@ def test_render_keeps_identity_out_unless_reply_allowed(client_for, make_user, d
     client.post("/api/feedback", json=_body(contact_ok=True))
     quiet, reply = sorted(db.query(Feedback).all(), key=lambda f: f.contact_ok)
     title, body = feedback.render(db, quiet)
-    assert title == "[Results don't fit] My 2.0 pace looks too fast"
+    assert title == "My 2.0 pace looks too fast"
     assert "ann@example.com" not in body and user.id not in body and user.id[:8] in body
     assert "/athletes/0123abcd/insights" in body and "390×844 px, touch, dark mode" in body
     assert "ann@example.com" in feedback.render(db, reply)[1]
@@ -66,7 +66,11 @@ def test_delivery_to_github(settings, client_for, make_user, db, monkeypatch):
         calls.append(variables)
         if "repositoryOwner" in query:
             return {"repositoryOwner": {"projectV2": {"id": "P1", "fields": {"nodes": [
-                {}, {"id": "F1", "name": "Category", "options": [{"id": "O1", "name": "Results don't fit"}]}]}}}}
+                {}, {"id": "F0", "name": "Title", "dataType": "TITLE"},
+                {"id": "F1", "name": "Category", "options": [{"id": "O1", "name": "Results don't fit"}]},
+                {"id": "F2", "name": "Status", "options": [{"id": "S1", "name": "New"}, {"id": "S2", "name": "Done"}]},
+                {"id": "F3", "name": "Where", "dataType": "TEXT"},
+                {"id": "F4", "name": "Device", "options": [{"id": "D1", "name": "Phone"}, {"id": "D2", "name": "Desktop"}]}]}}}}
         if "addProjectV2DraftIssue" in query:
             return {"addProjectV2DraftIssue": {"projectItem": {"id": "I1"}}}
         return {"updateProjectV2ItemFieldValue": {"projectItem": {"id": "I1"}}}
@@ -80,7 +84,10 @@ def test_delivery_to_github(settings, client_for, make_user, db, monkeypatch):
     db.expire_all()
     item = db.query(Feedback).one()
     assert item.github_item_id == "I1" and item.sent_at is not None
-    assert calls[0] == {"owner": "someone", "number": 3} and calls[-1]["option"] == "O1"
+    assert calls[0] == {"owner": "someone", "number": 3}
+    set_values = {c["field"]: c["value"] for c in calls if "field" in c}
+    assert set_values == {"F1": {"singleSelectOptionId": "O1"}, "F2": {"singleSelectOptionId": "S1"},
+                          "F3": {"text": "Insights (coach view) · Fitness trend"}, "F4": {"singleSelectOptionId": "D1"}}
 
 
 def test_failed_delivery_is_retried(settings, client_for, make_user, db, monkeypatch):
@@ -125,11 +132,18 @@ def test_account_deletion_removes_github_copies(settings, client_for, make_user,
     assert "deleteProjectV2Item" in calls[-1]
 
 
-def test_no_feedback_button_for_operator_and_skipped(settings, client_for, make_user):
+def test_feedback_button_for_everyone_but_skipped(settings, client_for, make_user):
     client = client_for(make_user("ann@example.com"))
     assert client.get("/api/feedback").json() == {"enabled": True}
-    assert client_for(make_user("op@example.com")).get("/api/feedback").json() == {"enabled": False}
+    assert client_for(make_user("op@example.com")).get("/api/feedback").json() == {"enabled": True}
     me = make_user("me@example.com")
     c = client_for(me)
     c.app.state.settings = dataclasses.replace(settings, feedback_skip=" Me@example.com, x@example.com")
     assert c.get("/api/feedback").json() == {"enabled": False}
+
+
+def test_where_names_the_page():
+    assert feedback._where("/") == "Overview"
+    assert feedback._where("/sessions/0123abcd-0000-4000-8000-000000000000") == "Sessions"
+    assert feedback._where("/athletes/0123abcd-0000-4000-8000-000000000000/planner") == "Planner (coach view)"
+    assert feedback._where("/insights/curve") == "Insights / curve"

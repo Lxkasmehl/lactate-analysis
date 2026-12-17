@@ -7,6 +7,7 @@ import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
 import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select, MIN_PASSWORD, PASSWORD_HINT, PasswordInput } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
+import { FeedbackInvite } from "../components/Feedback";
 import { useThemeChoice, type ThemeChoice } from "../theme";
 
 export function Account({ user, logout }: { user: User; logout: () => void }) {
@@ -15,6 +16,7 @@ export function Account({ user, logout }: { user: User; logout: () => void }) {
       {/* On phones the sidebar (with its sign-out entry) is hidden, so the account page carries one. */}
       <PageHeader title="Account" sub={`Signed in as ${user.email}`}
         actions={<Button variant="ghost" className="lg:hidden" onClick={logout}><LogOut size={14} /> Sign out</Button>} />
+      <FeedbackInvite />
       <Profile user={user} />
       <CoachesSection />
       <Section title="Connections">

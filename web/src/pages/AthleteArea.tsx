@@ -8,9 +8,9 @@ import { pace, signedS } from "../format";
 import type { SessionRecord } from "../sessions";
 import type { Summary } from "../types";
 import { Button, Empty, Explain, Muted, PageHeader, Panel, Pill, Skeleton, Spinner, Stat, TableWrap } from "../components/ui";
+import { FeedbackInvite } from "../components/Feedback";
 import { PlannerView } from "../report/Planner";
-import { BreakPrompt, CorrectionNote, TrainingTab } from "../report/Training";
-import { Curve, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
+import { Curve, Cycles, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
 import { SessionEdit } from "./SessionEdit";
 
 const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
@@ -38,7 +38,7 @@ export function AthleteArea() {
 const link = (base: string, path: string) => `${base}${path}` || "/";
 
 /** Loads the analysis and shows its state; renders children only when there is a summary. */
-function WithSummary({ title, sub, actions, children }: { title: string; sub?: ReactNode; actions?: ReactNode; children: (s: Summary) => ReactNode }) {
+function WithSummary({ title, sub, actions, top, children }: { title: string; sub?: ReactNode; actions?: ReactNode; top?: ReactNode; children: (s: Summary) => ReactNode }) {
   const { athleteId, canEdit } = useScope();
   const { data, error, isLoading } = useAnalysis(athleteId);
   const qc = useQueryClient();
@@ -50,6 +50,7 @@ function WithSummary({ title, sub, actions, children }: { title: string; sub?: R
   return (
     <>
       <PageHeader title={title} sub={sub} actions={<>{data && <RunStatus pending={data.pending} failed={data.failed} />}{actions}</>} />
+      {top}
       {data?.pending && <FitProgress pending={data.pending} shown={data.run} />}
       {isLoading ? <LoadingBlocks /> : error ? <p className="text-warn">{(error as Error).message}</p> : !s ? (
         <Empty>
@@ -114,11 +115,11 @@ function FitProgress({ pending, shown }: { pending: Run; shown: Run | null }) {
 function Overview() {
   const { athleteId, base, canEdit } = useScope();
   const { data } = useAnalysis(athleteId);
-  const corr = data?.correction ?? null;
   const updated = data?.run?.finishedAt ? new Date(data.run.finishedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : null;
   return (
     <WithSummary
       title="Overview"
+      top={!base && <FeedbackInvite dismissKey={athleteId} />}
       sub={data?.summary && <>{data.summary.data_summary.n_sessions} sessions · {data.summary.data_summary.date_range[0]} to {data.summary.data_summary.date_range[1]}{updated && ` · updated ${updated}`}</>}
       actions={canEdit && <Link to="/sessions/new" className="hidden items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110 sm:inline-flex lg:hidden"><Plus size={15} /> Log session</Link>}
     >
@@ -126,11 +127,9 @@ function Overview() {
         <div className="grid gap-4 [&>*]:min-w-0">
           <Panel>
             <p className="mb-4 text-[15px] font-medium">{s.headline}</p>
-            <KeyNumbers s={s} nowS={corr && corr.median_s >= 2 ? { median: corr.median_s, lo: corr.lo_s, hi: corr.hi_s } : undefined} />
+            <KeyNumbers s={s} />
             <StandardConditions s={s} />
           </Panel>
-          {corr && corr.median_s >= 2 && <CorrectionNote c={corr} />}
-          {corr && canEdit && <BreakPrompt c={corr} toTraining={link(base, "/insights/training")} />}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [&>*]:min-w-0">
             <Panel title="Fitness trend" aside="pace at 2.0 and 3.0 mmol/L, standard conditions" bodyClass="p-2">
               <TrendChart s={s} height={380} />
@@ -360,13 +359,13 @@ const fmtTime = (s: number) => {
 
 const TABS = [
   ["factors", "Conditions"], ["curve", "Lactate curve"], ["shoes", "Shoes"], ["heart-rate", "Heart rate"],
-  ["training", "Training"], ["quality", "Data quality"],
+  ["cycles", "Cycles"], ["quality", "Data quality"],
 ] as const;
 
 function Insights() {
   const { tab } = useParams();
   const { base } = useScope();
-  const current = tab === "cycles" ? "training" : TABS.find(([k]) => k === tab) ? tab : "factors"; // "cycles" was the old name
+  const current = TABS.find(([k]) => k === tab) ? tab : "factors";
   return (
     <WithSummary title="Insights" sub="What the model learned from your data, and how sure it is.">
       {(s) => (
@@ -383,7 +382,7 @@ function Insights() {
           {current === "curve" && <Curve s={s} />}
           {current === "shoes" && <Panel bodyClass="p-1"><div className="p-3 pt-1"><Shoes s={s} /></div></Panel>}
           {current === "heart-rate" && <HeartRate s={s} />}
-          {current === "training" && <TrainingTab s={s} />}
+          {current === "cycles" && <Panel bodyClass="p-1"><div className="p-3 pt-1"><Cycles s={s} /></div></Panel>}
           {current === "quality" && <DataQuality s={s} />}
         </>
       )}

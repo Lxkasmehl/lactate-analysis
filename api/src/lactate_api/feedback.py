@@ -34,6 +34,7 @@ CATEGORIES = {
     "results": "Results don't fit",
     "bug": "Bug",
     "idea": "Idea",
+    "other": "Other",
 }
 PER_DAY = 30
 MAX_ATTEMPTS = 8
@@ -53,7 +54,7 @@ class ClientInfo(BaseModel):
 
 
 class FeedbackIn(BaseModel):
-    category: Literal["usability", "display", "unclear", "science", "results", "bug", "idea"]
+    category: Literal["usability", "display", "unclear", "science", "results", "bug", "idea", "other"]
     message: str = Field(min_length=3, max_length=5000)
     expected: str = Field(default="", max_length=3000)
     page: str = Field(default="", max_length=300)
@@ -63,8 +64,8 @@ class FeedbackIn(BaseModel):
 
 
 def feedback_enabled(settings: Settings, user: User) -> bool:
-    """The operator (and accounts in LACTATE_FEEDBACK_SKIP) don't send feedback to themselves."""
-    skip = {e.strip().lower() for e in f"{settings.operator_email},{settings.feedback_skip}".split(",") if e.strip()}
+    """Everyone gets the feedback button, except accounts listed in LACTATE_FEEDBACK_SKIP."""
+    skip = {e.strip().lower() for e in settings.feedback_skip.split(",") if e.strip()}
     return user.email.lower() not in skip
 
 
@@ -116,22 +117,25 @@ query($owner: String!, $number: Int!) {
 }
 fragment P on ProjectV2 {
   id
-  fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
+  fields(first: 50) { nodes {
+    ... on ProjectV2SingleSelectField { id name options { id name } }
+    ... on ProjectV2Field { id name dataType }
+  } }
 }
 """
 _project_cache: dict[str, dict] = {}
 
 
 def _project(settings: Settings) -> dict:
-    """Project id and the "Category" field's options, looked up once per process."""
+    """Project id and its fields by lower-case name, looked up once per process."""
     key = settings.feedback_project
     if key not in _project_cache:
         owner, number = key.split("/")
         found = (_graphql(settings, _PROJECT_QUERY, {"owner": owner, "number": int(number)}).get("repositoryOwner") or {}).get("projectV2")
         if not found:
             raise RuntimeError(f"project {key} not found or not accessible with this token")
-        field = next((f for f in found["fields"]["nodes"] if f and f.get("name", "").lower() == "category"), None)
-        _project_cache[key] = {"id": found["id"], "field": field}
+        fields = {f["name"].lower(): f for f in found["fields"]["nodes"] if f and f.get("name")}
+        _project_cache[key] = {"id": found["id"], "fields": fields}
     return _project_cache[key]
 
 
@@ -144,7 +148,8 @@ def render(db: Session, item: Feedback) -> tuple[str, str]:
     user = db.get(User, item.user_id)
     label = CATEGORIES.get(item.category, item.category)
     first = item.message.strip().splitlines()[0] if item.message.strip() else ""
-    title = f"[{label}] {first[:80]}{'…' if len(first) > 80 else ''}"
+    # The category is a field on the board, so the title is just the start of the message.
+    title = f"{first[:90]}{'…' if len(first) > 90 else ''}" or label
     sessions = db.scalar(select(func.count()).select_from(TrainingSession).where(TrainingSession.athlete_id == user.id)) or 0
     coaches = db.scalar(select(func.count()).select_from(CoachLink).where(CoachLink.coach_id == user.id,
                                                                          CoachLink.status == "active")) or 0
@@ -182,17 +187,52 @@ def _send(settings: Settings, db: Session, item: Feedback) -> None:
     item_id = data["addProjectV2DraftIssue"]["projectItem"]["id"]
     item.github_item_id, item.sent_at, item.last_error = item_id, _now(), ""
     db.commit()
-    field = project["field"]
-    option = next((o for o in (field or {}).get("options", []) if o["name"].lower() == CATEGORIES.get(item.category, "").lower()), None)
-    if field and option:
+    for name, value in board_values(item).items():
+        field = project["fields"].get(name)
+        if field is None:
+            continue
+        if "options" in field:
+            option = next((o for o in field["options"] if o["name"].lower() == value.lower()), None)
+            if option is None:
+                continue
+            new_value = {"singleSelectOptionId": option["id"]}
+        elif field.get("dataType") == "TEXT":
+            new_value = {"text": value}
+        else:
+            continue
         try:
             _graphql(settings, """
-              mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+              mutation($project: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
                 updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field,
-                  value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
-              }""", {"project": project["id"], "item": item_id, "field": field["id"], "option": option["id"]})
-        except Exception:  # noqa: BLE001 - the item is there; only the label is missing
-            log.exception("setting the feedback category failed")
+                  value: $value}) { projectV2Item { id } }
+              }""", {"project": project["id"], "item": item_id, "field": field["id"], "value": new_value})
+        except Exception:  # noqa: BLE001 - the item is there; only this field stays empty
+            log.exception("setting the board field %s failed", name)
+
+
+def board_values(item: Feedback) -> dict[str, str]:
+    """Board fields filled for a new item, by field name (lower case); fields the board doesn't have are skipped."""
+    c = item.client or {}
+    values = {"category": CATEGORIES.get(item.category, item.category), "status": "New",
+              "reply": "Yes" if item.contact_ok else "No"}
+    if "touch" in c:
+        values["device"] = "Phone" if c.get("touch") else "Desktop"
+    where = " · ".join(x for x in [_where(item.page), item.panel] if x)
+    if where:
+        values["where"] = where
+    return values
+
+
+def _where(page: str) -> str:
+    """Page name from the path: /athletes/<id>/insights/curve -> Insights / curve (coach view)."""
+    parts = [p for p in (page or "").split("/") if p]
+    coach = len(parts) >= 2 and parts[0] == "athletes"
+    if coach:
+        parts = parts[2:]
+    parts = [p for p in parts if not re.fullmatch(r"[0-9a-f-]{8,}", p)]
+    name = " / ".join(parts) if parts else "overview"
+    name = name[:1].upper() + name[1:]
+    return f"{name} (coach view)" if coach else name
 
 
 def _attempt(settings: Settings, db: Session, item: Feedback) -> bool:

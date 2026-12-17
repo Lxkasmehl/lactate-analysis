@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, Bug, CircleHelp, FlaskConical, Lightbulb, MessageSquarePlus, MousePointerClick, Smartphone, X } from "lucide-react";
+import { Activity, ArrowLeft, Bug, CircleHelp, MessageCircle, FlaskConical, Lightbulb, MessageSquarePlus, MousePointerClick, Smartphone, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { api } from "../api";
@@ -6,9 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useConfig } from "../config";
 import { Button, Check, ErrorText } from "./ui";
 
-type Category = "usability" | "display" | "unclear" | "science" | "results" | "bug" | "idea";
+type Category = "other" | "usability" | "display" | "unclear" | "science" | "results" | "bug" | "idea";
 
 const CATEGORIES: { key: Category; label: string; hint: string; icon: typeof Bug; prompt: string; expected?: string }[] = [
+  { key: "other", label: "Just tell me", icon: MessageCircle,
+    hint: "Anything at all, no need to pick a box",
+    prompt: "What's on your mind? Half sentences are fine." },
   { key: "results", label: "My results don't fit", icon: Activity,
     hint: "Doesn't match your training, how you feel, your coach or a lab test",
     prompt: "Which number or chart, and what looks off about it?",
@@ -34,7 +37,7 @@ const CATEGORIES: { key: Category; label: string; hint: string; icon: typeof Bug
     prompt: "What would help you?" },
 ];
 
-interface FeedbackApi { open: (panel?: string) => void }
+interface FeedbackApi { open: (panel?: string, category?: Category) => void; operator: string | null }
 const FeedbackContext = createContext<FeedbackApi | null>(null);
 
 /** Null when feedback is off (e.g. for the app's operator): callers then show nothing. */
@@ -45,9 +48,10 @@ export function FeedbackProvider({ email, children }: { email: string; children:
   const { data: config } = useConfig();
   const { data: status } = useQuery({ queryKey: ["feedback", email], queryFn: () => api<{ enabled: boolean }>("/api/feedback"), staleTime: Infinity });
   const enabled = !!status?.enabled;
-  const [state, setState] = useState<{ panel: string } | null>(null);
-  const open = useCallback((panel?: string) => setState({ panel: panel ?? "" }), []);
-  const value = useMemo(() => (enabled ? { open } : null), [enabled, open]);
+  const [state, setState] = useState<{ panel: string; category: Category | null } | null>(null);
+  const open = useCallback((panel?: string, category?: Category) => setState({ panel: panel ?? "", category: category ?? null }), []);
+  const operator = config?.operator?.name ?? null;
+  const value = useMemo(() => (enabled ? { open, operator } : null), [enabled, open, operator]);
   return (
     <FeedbackContext.Provider value={value}>
       {children}
@@ -57,7 +61,7 @@ export function FeedbackProvider({ email, children }: { email: string; children:
             className="fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 rounded-full bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-black/20 transition hover:brightness-110 lg:right-6 lg:bottom-6">
             <MessageSquarePlus size={18} /> Feedback
           </button>
-          {state && <FeedbackDialog panel={state.panel} operator={config?.operator?.name ?? null} onClose={() => setState(null)} />}
+          {state && <FeedbackDialog panel={state.panel} initial={state.category} operator={operator} onClose={() => setState(null)} />}
         </>
       )}
     </FeedbackContext.Provider>
@@ -76,9 +80,9 @@ export function PanelFeedback({ panel }: { panel: string }) {
   );
 }
 
-function FeedbackDialog({ panel, operator, onClose }: { panel: string; operator: string | null; onClose: () => void }) {
+function FeedbackDialog({ panel, initial, operator, onClose }: { panel: string; initial: Category | null; operator: string | null; onClose: () => void }) {
   const { pathname } = useLocation();
-  const [category, setCategory] = useState<Category | null>(null);
+  const [category, setCategory] = useState<Category | null>(initial);
   const [message, setMessage] = useState("");
   const [expected, setExpected] = useState("");
   const [about, setAbout] = useState(panel);
@@ -185,5 +189,34 @@ function FeedbackDialog({ panel, operator, onClose }: { panel: string; operator:
         )}
       </div>
     </div>
+  );
+}
+
+/** A big, friendly invitation to send feedback (overview and account page). With `dismissKey` it can be put away. */
+export function FeedbackInvite({ dismissKey }: { dismissKey?: string }) {
+  const fb = useFeedback();
+  const storageKey = dismissKey ? `lactate.feedbackInvite.${dismissKey}` : null;
+  const [hidden, setHidden] = useState(() => !!storageKey && localStorage.getItem(storageKey) === "hidden");
+  if (!fb || hidden) return null;
+  const hide = () => { if (storageKey) localStorage.setItem(storageKey, "hidden"); setHidden(true); };
+  return (
+    <section className="mb-5 rounded-lg border border-accent/40 bg-accent/5 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <MessageSquarePlus size={22} className="mt-0.5 hidden shrink-0 text-accent sm:block" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold">This app is brand new, and you're one of the first to use it.</h2>
+          <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-ink-2">
+            Whatever you notice, please tell {fb.operator ? fb.operator.split(" ")[0] : "me"}: something confusing, a number that
+            doesn't match how you feel or what your coach or a lab test says, a chart that's annoying on your phone, an idea.
+            Nothing is too small or too vague, half sentences are fine, and it takes 30 seconds.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button onClick={() => fb.open("", "other")}>Tell me what you think</Button>
+            {storageKey && <Button variant="ghost" onClick={hide}>Later</Button>}
+            <span className="text-xs text-ink-3">Or use the Feedback button at the bottom right, anytime.</span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
