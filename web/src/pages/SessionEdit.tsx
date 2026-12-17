@@ -8,6 +8,7 @@ import { formatTime, mmss, pace, parseTime, perUnit, unit } from "../format";
 import { emptyForm, emptyRow, formFromRecord, recordFromForm, REST_TYPES, rowsFromWorkout, SURFACES, WORKOUT_TYPES,
   type FormState, type RepRow, type SessionRecord } from "../sessions";
 import { Button, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
+import { StravaNotice } from "../components/StravaNotice";
 
 interface WatchResult {
   date: string | null; period: "AM" | "PM" | null; outdoor: boolean;
@@ -210,6 +211,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
               <input type="file" accept=".fit,.FIT" className="sr-only" onChange={(e) => onWatchFile(e.target.files?.[0])} />
             </label>
             {watchNote && <p className="-mt-3 text-xs text-warn">{watchNote}</p>}
+            {!id && <StravaNotice className="-mt-2" />}
             <div className="grid grid-cols-2 gap-3 sm:max-w-md">
               <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
               <Field label="Time of day"><Chips label="Time of day" options={["AM", "PM"] as const} value={f.period} onChange={(v) => set("period", v)} /></Field>

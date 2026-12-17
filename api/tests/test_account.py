@@ -37,9 +37,19 @@ def test_registration_closed_without_mail(settings, client_for):
     from lactate_api.settings import Settings
 
     closed = TestClient(create_app(Settings(database_url=settings.database_url, domain="localhost", secure_cookies=False)))
-    assert closed.get("/api/config").json() == {"registrationOpen": False, "operator": None, "mailProvider": None}
+    assert closed.get("/api/config").json() == {"registrationOpen": False, "operator": None, "mailProvider": None,
+                                                "strava": {"status": "pending", "used": 0, "capacity": 10}}
     r = closed.post("/api/auth/register", json={"email": "a@b.cd", "password": "long enough pw", "acceptPrivacy": True})
     assert r.status_code == 403
+
+
+def test_strava_status():
+    from lactate_api.routes_account import strava_status
+    from lactate_api.settings import Settings
+
+    assert strava_status(Settings(strava_client_id=""))["status"] == "pending"
+    assert strava_status(Settings(strava_client_id="1", strava_capacity=10), connected=3) == {"status": "open", "used": 3, "capacity": 10}
+    assert strava_status(Settings(strava_client_id="1", strava_capacity=10), connected=10)["status"] == "full"
 
 
 def test_forgot_and_reset(make_user, client_for, outbox):

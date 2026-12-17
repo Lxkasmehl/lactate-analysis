@@ -65,7 +65,16 @@ def config(settings: Settings = Depends(settings_dep)):
         "operator": {"name": settings.operator_name, "address": [a.strip() for a in settings.operator_address.split("|") if a.strip()],
                      "email": settings.operator_email} if settings.operator_configured else None,
         "mailProvider": settings.mail_provider or None,
+        "strava": strava_status(settings),
     }
+
+
+def strava_status(settings: Settings, connected: int = 0) -> dict:
+    """pending: no Strava app yet (watch files only); open: spots left; full: Strava's athlete limit is reached."""
+    if not settings.strava_client_id:
+        return {"status": "pending", "used": 0, "capacity": settings.strava_capacity}
+    status = "full" if connected >= settings.strava_capacity else "open"
+    return {"status": status, "used": connected, "capacity": settings.strava_capacity}
 
 
 class RegisterIn(BaseModel):

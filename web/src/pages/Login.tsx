@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, type User } from "../api";
 import { passkeyLogin, useSetUser } from "../auth";
 import { Button, Card, ErrorText, Field, Input } from "../components/ui";
+import { StravaNotice } from "../components/StravaNotice";
 import { rememberInvite, useConfig } from "../config";
 import { Footer, isUnverified, Unverified } from "./Public";
 
@@ -57,6 +58,7 @@ export function Login({ notice }: { notice?: string }) {
         </form>
         <p className="mt-4 text-center text-sm"><Link className="text-accent" to="/forgot">Forgot your password?</Link></p>
       </Card>
+      <StravaNotice className="mt-4" />
       {config?.registrationOpen && <p className="mt-4 text-sm text-ink-2">New here? <Link className="text-accent" to="/register">Create an account</Link></p>}
       <Footer />
     </main>

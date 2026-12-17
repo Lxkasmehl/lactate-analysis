@@ -4,6 +4,7 @@ import { api, ApiError, type User } from "../api";
 import { useSetUser } from "../auth";
 import { useConfig } from "../config";
 import { Button, Card, Check, ErrorText, Field, Input, Note, Select, Spinner } from "../components/ui";
+import { StravaNotice } from "../components/StravaNotice";
 
 export function PublicShell({ children }: { children: ReactNode }) {
   return (
@@ -77,6 +78,7 @@ export function Register() {
           <Button type="submit" disabled={busy}>Create account</Button>
         </form>
       </Card>
+      <StravaNotice className="mt-4" />
       <p className="mt-4 text-sm text-ink-2">Already have one? <Link className="text-accent" to="/">Sign in</Link></p>
     </PublicShell>
   );

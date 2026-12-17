@@ -4,6 +4,7 @@ import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
 import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Select } from "../components/ui";
+import { StravaNotice } from "../components/StravaNotice";
 import { useThemeChoice, type ThemeChoice } from "../theme";
 
 export function Account({ user }: { user: User }) {
@@ -12,6 +13,10 @@ export function Account({ user }: { user: User }) {
       <PageHeader title="Account" sub={`Signed in as ${user.email}`} />
       <Profile user={user} />
       <CoachesSection />
+      <Section title="Connections">
+        <Note>Sessions come in by hand, from your watch file (Log session, first step) or, for the operator, from Garmin.</Note>
+        <StravaNotice className="max-w-[78ch]" />
+      </Section>
       <Passkeys />
       <PasswordForm />
       <YourData />
