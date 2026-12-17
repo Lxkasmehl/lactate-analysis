@@ -8,6 +8,8 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from lactate_analysis.records import describe_session
+
 from .models import Cycle, LactateMeasurement, ModelRun, Rep, Shoe, TrainingSession
 from .schemas import SessionIn
 
@@ -22,6 +24,8 @@ def session_record(ts: TrainingSession) -> dict:
         "date": ts.date.isoformat(),
         "period": ts.period,
         "workout_type": ts.workout_type,
+        "is_race": ts.is_race,
+        "earlier_hard_session": ts.earlier_hard_session,
         "surface": ts.surface,
         "temperature_c": ts.temperature_c,
         "humidity_pct": ts.humidity_pct,
@@ -32,6 +36,14 @@ def session_record(ts: TrainingSession) -> dict:
         "reps": [{f: getattr(r, f) for f in REP_FIELDS} for r in ts.reps],
         "measurements": [{f: getattr(m, f) for f in MEASUREMENT_FIELDS} for m in ts.measurements],
     }
+
+
+def session_json(ts: TrainingSession) -> dict:
+    """The record plus what the app shows: the workout's structure from its reps ("4×1600 m / 60 s"), or for older
+    data with only the measured reps their lengths ("1600 m reps")."""
+    record = session_record(ts)
+    record["label"] = describe_session(record) or ts.workout_type
+    return record
 
 
 def _shoe(db: Session, athlete_id: str, name: str | None) -> Shoe | None:
@@ -51,6 +63,8 @@ def apply_session(db: Session, athlete_id: str, data: SessionIn, source: str,
     ts = existing or TrainingSession(athlete_id=athlete_id, source=source)
     ts.date, ts.period = data.date, data.period
     ts.workout_type, ts.surface = data.workout_type, data.surface
+    ts.is_race = data.is_race or (data.workout_type or "").strip().lower() == "race"
+    ts.earlier_hard_session = data.earlier_hard_session
     ts.temperature_c, ts.humidity_pct = data.temperature_c, data.humidity_pct
     ts.shoe = _shoe(db, athlete_id, data.shoe)
     ts.strava_activity_id = data.strava_activity_id or None

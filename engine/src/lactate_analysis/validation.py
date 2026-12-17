@@ -13,7 +13,6 @@ TRACKED_COLUMNS = [
     "surface",
     "rest_type",
     "shoes",
-    "workout_type",
 ]
 
 

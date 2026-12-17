@@ -15,7 +15,7 @@ from .deps import db_dep, settings_dep
 from .models import TrainingSession, User
 from .schemas import SessionIn
 from .security import token_hash
-from .service import apply_session, enqueue_fit, session_record
+from .service import apply_session, enqueue_fit, session_json
 from .settings import Settings
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
@@ -58,4 +58,4 @@ def upsert_workout(body: WorkoutIn, db: Session = Depends(db_dep)):
         db.rollback()
         raise HTTPException(status_code=409, detail=f"There is already a {data.period} session on {data.date}.") from exc
     enqueue_fit(db, user.id)
-    return {"session": session_record(ts), "created": created}
+    return {"session": session_json(ts), "created": created}

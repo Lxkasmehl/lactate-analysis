@@ -43,7 +43,12 @@ def _had_earlier_session_today(df: pd.DataFrame) -> pd.Series:
     """
     period_rank = df["session_period"].map(_SESSION_PERIOD_ORDER).fillna(0)
     min_rank_today = period_rank.groupby(df["date"]).transform("min")
-    return period_rank > min_rank_today
+    derived = period_rank > min_rank_today
+    # The athlete can say so directly (an earlier hard session that wasn't logged, or a logged one that wasn't hard).
+    if "earlier_hard_session" in df.columns:
+        stated = pd.to_numeric(df["earlier_hard_session"], errors="coerce")
+        return stated.where(stated.notna(), derived.astype(float)).astype(bool)
+    return derived
 
 
 def _previous_pace(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:

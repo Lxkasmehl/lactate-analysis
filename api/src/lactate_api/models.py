@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
+from sqlalchemy import false as sa_false
 from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text,
                         UniqueConstraint, func)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -162,7 +163,11 @@ class TrainingSession(TimestampMixin, Base):
     athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     date: Mapped[dt.date] = mapped_column(Date, index=True)
     period: Mapped[str] = mapped_column(String(2), default="AM")  # AM / PM
-    workout_type: Mapped[str | None] = mapped_column(String(60))
+    workout_type: Mapped[str | None] = mapped_column(String(60))  # only older data; the app names sessions by their reps
+    # All-out (race, time trial): left out of the model.
+    is_race: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    # Hard session earlier the same day: None = from the logged sessions, else what the athlete said.
+    earlier_hard_session: Mapped[bool | None] = mapped_column(Boolean)
     surface: Mapped[str | None] = mapped_column(String(40))  # "Indoor Track" etc. marks indoor sessions
     temperature_c: Mapped[float | None] = mapped_column(Float)
     humidity_pct: Mapped[float | None] = mapped_column(Float)

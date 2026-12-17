@@ -3,11 +3,11 @@ import { ArrowLeft, Check as CheckIcon, Plus, Trash2, Watch, X } from "lucide-re
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { useScope } from "../data";
+import { useScope, useSessions } from "../data";
 import { formatTime, mmss, pace, parseTime, perUnit, unit } from "../format";
 import { applyQuick, emptyForm, emptyRow, formFromRecord, quickMainLabel, quickText, recordFromForm, REST_TYPES, rowsFromWorkout,
-  SURFACES, WORKOUT_TYPES, type FormState, type QuickKind, type RepRow, type SessionRecord } from "../sessions";
-import { Button, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
+  loggedEarlier, SURFACES, type FormState, type QuickKind, type RepRow, type SessionRecord } from "../sessions";
+import { Button, Check, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
 import { StravaNotice } from "../components/StravaNotice";
 
 interface WatchResult {
@@ -83,6 +83,10 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
   const setRep = (key: number, patch: Partial<RepRow>) => setF((s) => ({ ...s, reps: s.reps.map((r) => (r.key === key ? { ...r, ...patch } : r)) }));
   const restType = f.reps[f.reps.length - 1]?.restType ?? "Stand";
+  // A second session that day: from the logged sessions unless the athlete says otherwise.
+  const { data: logged } = useSessions(athleteId);
+  const autoEarlier = loggedEarlier(logged?.sessions, f.date, f.period, id);
+  const earlier = f.earlier ?? autoEarlier;
 
   const done = (savedId?: string) => {
     qc.invalidateQueries({ queryKey: ["sessions", athleteId] });
@@ -177,7 +181,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   return (
     <>
       <Link to={id ? `/sessions/${id}` : "/sessions"} className="mb-2 inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink"><ArrowLeft size={13} /> {id ? "Session" : "Sessions"}</Link>
-      <PageHeader title={id ? "Edit session" : "Log a session"} sub={`${f.date} ${f.period}${f.workoutType ? ` · ${f.workoutType}` : ""}${f.surface ? ` · ${f.surface}` : ""}`} />
+      <PageHeader title={id ? "Edit session" : "Log a session"} sub={`${f.date} ${f.period}${f.surface ? ` · ${f.surface}` : ""}${f.isRace ? " · Race" : ""}`} />
 
       <ol className="mb-5 grid grid-cols-3 gap-2">
         {STEPS.map((label, i) => (
@@ -218,8 +222,13 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
               <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
               <Field label="Time of day"><Chips label="Time of day" options={["AM", "PM"] as const} value={f.period} onChange={(v) => set("period", v)} /></Field>
             </div>
-            <Field label="Workout type"><Chips label="Workout type" options={WORKOUT_TYPES} value={f.workoutType} onChange={(v) => set("workoutType", v)} /></Field>
             <Field label="Where"><Chips label="Surface" options={SURFACES} value={f.surface} onChange={(v) => set("surface", v)} /></Field>
+            <div className="grid gap-1">
+              <Check className="self-start pb-0" checked={earlier} onChange={(e) => set("earlier", e.target.checked === autoEarlier ? null : e.target.checked)}
+                label={<span>Hard session earlier today <span className="text-ink-3">(e.g. the morning part of a double threshold day; an easy run doesn't count)</span></span>} />
+              <Check className="self-start pb-0" checked={f.isRace} onChange={(e) => set("isRace", e.target.checked)}
+                label={<span>Race or all-out time trial <span className="text-ink-3">(left out of the analysis)</span></span>} />
+            </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {treadmill ? (
                 <Field label="Incline (%)"><Input type="number" step="0.5" value={f.incline} onChange={(e) => set("incline", e.target.value)} /></Field>

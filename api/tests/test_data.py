@@ -110,3 +110,17 @@ def test_internal_workouts(make_user, settings, db):
 
 def test_internal_disabled_without_hash(client_for):
     assert client_for().post("/internal/workouts", json={}, headers={"Authorization": "Bearer x"}).status_code == 404
+
+
+def test_label_race_flag_and_earlier_session(make_user, client_for):
+    user = make_user("a@example.com")
+    c = client_for(user)
+    base = f"/api/athletes/{user.id}/sessions"
+    s = c.post(base, json=session_body(workout_type=None, earlier_hard_session=True)).json()["session"]
+    assert s["label"] == "3×1000 m / 60 s" and s["is_race"] is False and s["earlier_hard_session"] is True
+    # the bot still sends the old types: "Race" becomes the flag
+    s = c.post(base, json=session_body(date="2026-12-02", workout_type="Race")).json()["session"]
+    assert s["is_race"] is True and s["earlier_hard_session"] is None
+    # older data with only the measured rep: named by the rep length, not the old type
+    old = session_body(date="2026-12-03", reps=[{"number": 3, "distance_m": 1000, "duration_s": 203}])
+    assert c.post(base, json=old).json()["session"]["label"] == "1000 m reps"

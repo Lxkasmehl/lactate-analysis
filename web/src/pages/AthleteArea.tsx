@@ -123,7 +123,7 @@ function RecentSessions({ s }: { s: Summary }) {
           <li key={x.session_id}>
             <SessionLink date={x.date} period={x.period} className="flex items-center gap-4 px-4 py-2.5 hover:bg-hover">
               <span className="w-32 shrink-0 whitespace-nowrap text-[13px] font-medium tabular-nums">{x.date} <Muted>{x.period}</Muted></span>
-              <span className="min-w-0 flex-1 truncate text-[13px]">{x.workout_type ?? "–"} <Muted>· {x.surface ?? ""}</Muted></span>
+              <span className="min-w-0 flex-1 truncate text-[13px]">{x.label ?? x.workout_type ?? "–"} <Muted>· {x.surface ?? ""}</Muted></span>
               <span className="hidden text-[13px] tabular-nums sm:inline">{pace(x.mean_pace_all_reps ?? x.mean_pace_s_per_km)}</span>
               <span className="w-16 text-right text-[13px] tabular-nums">{x.mean_lactate.toFixed(1)} <Muted>mmol</Muted></span>
               <FormBadge v={x.form_s_per_km} />
@@ -181,7 +181,7 @@ function SessionList() {
                   <Link to={link(base, `/sessions/${r.id}`)} className="flex items-center gap-3 px-4 py-2.5 active:bg-hover">
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13px] font-medium tabular-nums">{r.date} <Muted>{r.period}</Muted></span>
-                      <span className="block truncate text-xs text-ink-3">{r.workout_type ?? "–"} · {r.surface ?? ""}</span>
+                      <span className="block truncate text-xs text-ink-3">{r.label ?? r.workout_type ?? "–"} · {r.surface ?? ""}</span>
                     </span>
                     <span className="text-right text-[13px] tabular-nums">
                       {pace(a ? a.mean_pace_all_reps ?? a.mean_pace_s_per_km : testedPace(r))}
@@ -207,7 +207,7 @@ function SessionList() {
                   return (
                     <tr key={r.id} className="link" onClick={() => navigate(link(base, `/sessions/${r.id}`))}>
                       <td className="whitespace-nowrap font-medium">{r.date} <Muted>{r.period}</Muted></td>
-                      <td>{r.workout_type ?? "–"}<br /><Muted>{[r.surface, r.shoe].filter(Boolean).join(" · ")}</Muted></td>
+                      <td>{r.label ?? r.workout_type ?? "–"}<br /><Muted>{[r.surface, r.shoe].filter(Boolean).join(" · ")}</Muted></td>
                       <td className="num">{r.reps.length}</td>
                       <td className="tabular-nums">
                         {a ? a.segments.map((g) => <span key={g.to_rep} className="block whitespace-nowrap">{segmentText(g)}</span>)
@@ -257,7 +257,7 @@ function SessionDetail() {
     <>
       <Link to={link(base, "/sessions")} className="mb-2 inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink"><ArrowLeft size={13} /> Sessions</Link>
       <PageHeader
-        title={<>{rec.workout_type ?? "Session"} <span className="font-normal text-ink-3">· {rec.date} {rec.period}</span></>}
+        title={<>{rec.label ?? rec.workout_type ?? "Session"} <span className="font-normal text-ink-3">· {rec.date} {rec.period}</span></>}
         sub={[rec.surface, rec.temperature_c != null && `${rec.temperature_c}°C`, rec.humidity_pct != null && `${rec.humidity_pct}% humidity`, rec.shoe, rec.source && `via ${rec.source}`].filter(Boolean).join(" · ")}
         actions={canEdit && <Link to={link(base, `/sessions/${rec.id}/edit`)} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-3 py-1.5 text-[13px] font-medium hover:bg-hover"><Pencil size={14} /> Edit</Link>}
       />

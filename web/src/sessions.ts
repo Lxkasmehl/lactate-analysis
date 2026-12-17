@@ -2,8 +2,6 @@
 import { formatTime, parseTime } from "./format";
 import { parseWorkout } from "./planner";
 
-export const WORKOUT_TYPES = ["Short Reps", "Long Reps", "Mixed Reps", "Double Threshold - Short Reps",
-  "Double Threshold - Long Reps", "Continuous Threshold", "Fartlek", "Race"];
 export const SURFACES = ["Track", "Indoor Track", "Treadmill", "Road", "XC", "Grass", "Trail", "Dirtroad"];
 export const REST_TYPES = ["Stand", "Jog", "Float"];
 
@@ -16,7 +14,14 @@ export interface MeasurementRecord {
   prev_avg_pace_s: number | null; prev_fastest_pace_s: number | null; prev_slowest_pace_s: number | null;
 }
 export interface SessionRecord {
-  id?: string; date: string; period: "AM" | "PM"; workout_type: string | null; surface: string | null;
+  id?: string; date: string; period: "AM" | "PM"; surface: string | null;
+  /** Only older data and the bot; the app names a session by its reps (label). */
+  workout_type: string | null;
+  is_race: boolean;
+  /** Hard session earlier that day: null = from the logged sessions. */
+  earlier_hard_session: boolean | null;
+  /** From the API: "4×1600 m / 60 s", or the logged type for older data. */
+  label?: string | null;
   temperature_c: number | null; humidity_pct: number | null; shoe: string | null; strava_activity_id: string | null;
   notes: string; source?: string; reps: RepRecord[]; measurements: MeasurementRecord[];
 }
@@ -27,7 +32,12 @@ export interface RepRow {
   timed?: boolean;
 }
 export interface FormState {
-  date: string; period: "AM" | "PM"; workoutType: string; surface: string; temperature: string; humidity: string;
+  date: string; period: "AM" | "PM"; surface: string; temperature: string; humidity: string;
+  /** Kept as it was for older sessions; new ones have none. */
+  workoutType: string;
+  isRace: boolean;
+  /** null = decided from the sessions logged that day. */
+  earlier: boolean | null;
   incline: string; shoe: string; strava: string; notes: string; reps: RepRow[];
   /** Kept from imported data: summary of the reps before a measurement when they aren't all stored. */
   prev: Record<number, Pick<MeasurementRecord, "prev_avg_pace_s" | "prev_fastest_pace_s" | "prev_slowest_pace_s" | "workout_type">>;
@@ -41,14 +51,15 @@ export function emptyRow(number: number, restType = "Stand"): RepRow {
 }
 
 export function emptyForm(today = new Date()): FormState {
-  return { date: today.toISOString().slice(0, 10), period: today.getHours() < 12 ? "AM" : "PM", workoutType: "Long Reps",
+  return { date: today.toISOString().slice(0, 10), period: today.getHours() < 12 ? "AM" : "PM", workoutType: "", isRace: false, earlier: null,
     surface: "Track", temperature: "", humidity: "", incline: "", shoe: "", strava: "", notes: "", reps: [], prev: {} };
 }
 
 export function formFromRecord(s: SessionRecord): FormState {
   const mmol = Object.fromEntries(s.measurements.map((m) => [m.after_rep, m.mmol]));
   return {
-    date: s.date, period: s.period, workoutType: s.workout_type ?? "", surface: s.surface ?? s.reps.find((r) => r.surface)?.surface ?? "",
+    date: s.date, period: s.period, workoutType: s.workout_type ?? "", isRace: s.is_race, earlier: s.earlier_hard_session,
+    surface: s.surface ?? s.reps.find((r) => r.surface)?.surface ?? "",
     temperature: str(s.temperature_c), humidity: str(s.humidity_pct), incline: str(s.reps.find((r) => r.incline_pct != null)?.incline_pct),
     shoe: s.shoe ?? "", strava: s.strava_activity_id ?? "", notes: s.notes,
     reps: s.reps.map((r) => ({ key: nextKey++, number: String(r.number), distance: str(r.distance_m), time: formatTime(r.duration_s),
@@ -139,9 +150,17 @@ export function recordFromForm(f: FormState): { record: SessionRecord } | { prob
   if (problems.length) return { problems };
   return {
     record: {
-      date: f.date, period: f.period, workout_type: f.workoutType || null, surface: f.surface || null,
+      date: f.date, period: f.period, surface: f.surface || null, is_race: f.isRace, earlier_hard_session: f.earlier,
+      // An old "Race" type would turn the flag back on.
+      workout_type: (f.workoutType === "Race" && !f.isRace ? "" : f.workoutType) || null,
       temperature_c: treadmill ? null : num(f.temperature), humidity_pct: treadmill ? null : num(f.humidity),
       shoe: f.shoe.trim() || null, strava_activity_id: f.strava.trim() || null, notes: f.notes, reps, measurements,
     },
   };
+}
+
+/** Whether a session counts as the second of the day from what is logged (as the model does): another session on
+ * the same date earlier (AM before PM). */
+export function loggedEarlier(sessions: SessionRecord[] | undefined, date: string, period: "AM" | "PM", ownId?: string | null): boolean {
+  return period === "PM" && !!sessions?.some((s) => s.date === date && s.period === "AM" && s.id !== ownId);
 }

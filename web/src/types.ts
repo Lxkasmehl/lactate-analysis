@@ -4,7 +4,7 @@ export interface Change extends Interval { label: string; week_start: string; pr
 export interface Week extends Interval { week_start: string; has_data: boolean; lo80: number; hi80: number }
 export interface Segment { from_rep: number | null; to_rep: number; pace: number | null; measured_pace: number; lactate: number }
 export interface SessionSummary {
-  session_id: string; date: string; period: string | null; workout_type: string | null; surface: string | null;
+  session_id: string; date: string; period: string | null; workout_type: string | null; label?: string | null; surface: string | null;
   surface_group: string; segments: Segment[]; mean_pace_all_reps: number | null; pacing_change_s: number | null;
   mean_pace_s_per_km: number; mean_lactate: number; normalized_pace: Record<string, number>; form_s_per_km: number;
   n_reps: number; temperature_c: number | null;
@@ -15,7 +15,7 @@ export interface Factor {
 }
 export interface ShoeSummary { shoe: string; n_reps: number; n_sessions: number; median: number; ci95: [number, number]; prob_most_efficient: number }
 export interface Similar {
-  session_id: string; date: string; period: string | null; workout_type: string | null; surface_group: string;
+  session_id: string; date: string; period: string | null; workout_type: string | null; label?: string | null; surface_group: string;
   mean_pace_s_per_km: number; mean_lactate: number; raw_pace_diff: number; conditions_correction: number;
   curve_correction: number; normalized_diff: number;
 }

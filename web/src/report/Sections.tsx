@@ -374,7 +374,7 @@ export function SessionCompare({ s, current, picked, onPick, linkTo }: {
                     <tr key={m.session_id} className={`link ${active ? "bg-active" : ""}`} onClick={() => onPick(active ? null : m.session_id)}>
                       <td className="whitespace-nowrap">
                         {href ? <a href={href} onClick={(e) => e.stopPropagation()} className="font-medium text-accent hover:underline">{m.date}</a> : m.date} <Muted>{m.period ?? ""}</Muted>
-                        <br /><Muted>{m.workout_type ?? ""} · {m.surface_group} · {ago(daysApart(m.date, current.date))}</Muted>
+                        <br /><Muted>{m.label ?? m.workout_type ?? ""} · {m.surface_group} · {ago(daysApart(m.date, current.date))}</Muted>
                       </td>
                       <td className="num">{pace(m.mean_pace_s_per_km)}<br /><Muted>{m.mean_lactate.toFixed(1)} mmol/L</Muted></td>
                       <td className="num">{signedP(m.raw_pace_diff)}</td>

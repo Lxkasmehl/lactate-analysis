@@ -20,7 +20,6 @@ WEIGHT_REP_DURATION = 1.0
 WEIGHT_REST_FRACTION = 4.0
 WEIGHT_SURFACE = 1.0
 WEIGHT_PERIOD = 0.5
-WEIGHT_WORKOUT_TYPE = 0.3
 WEIGHT_TEMPERATURE_PER_10C = 0.3
 
 
@@ -33,7 +32,6 @@ def distance(a: dict, b: dict) -> float:
     d += WEIGHT_REST_FRACTION * abs(_rest_fraction(a) - _rest_fraction(b))
     d += WEIGHT_SURFACE * (a["surface_group"] != b["surface_group"])
     d += WEIGHT_PERIOD * (a["period"] != b["period"])
-    d += WEIGHT_WORKOUT_TYPE * (a["workout_type"] != b["workout_type"])
     if a["temperature_c"] is not None and b["temperature_c"] is not None:
         d += WEIGHT_TEMPERATURE_PER_10C * abs(a["temperature_c"] - b["temperature_c"]) / 10
     return d
@@ -49,6 +47,7 @@ def compare(current: dict, earlier: dict, reference_lactate: str) -> dict:
         "date": earlier["date"],
         "period": earlier["period"],
         "workout_type": earlier["workout_type"],
+        "label": earlier.get("label"),
         "surface_group": earlier["surface_group"],
         "mean_pace_s_per_km": earlier["mean_pace_s_per_km"],
         "mean_lactate": earlier["mean_lactate"],

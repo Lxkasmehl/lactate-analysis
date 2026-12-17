@@ -41,7 +41,9 @@ class MeasurementIn(BaseModel):
 class SessionIn(BaseModel):
     date: dt.date
     period: str = Field(default="AM", pattern="^(AM|PM)$")
-    workout_type: str | None = Field(default=None, max_length=60)
+    workout_type: str | None = Field(default=None, max_length=60)  # older data and the bot; "Race" sets is_race
+    is_race: bool = False
+    earlier_hard_session: bool | None = None
     surface: str | None = Field(default=None, max_length=40)
     temperature_c: float | None = Field(default=None, ge=-40, le=55)
     humidity_pct: float | None = Field(default=None, ge=0, le=100)

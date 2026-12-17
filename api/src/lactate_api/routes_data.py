@@ -13,7 +13,7 @@ from .deps import athlete_for_read, athlete_for_write, current_user, db_dep
 from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingSession, User
 from .schemas import SessionIn
 from . import watch
-from .service import apply_session, enqueue_fit, latest_runs, load_sessions, session_record
+from .service import apply_session, enqueue_fit, latest_runs, load_sessions, session_json
 
 router = APIRouter(prefix="/api", tags=["data"])
 
@@ -58,12 +58,12 @@ def _save(db: Session, athlete: User, body: SessionIn, existing: TrainingSession
         db.rollback()
         raise HTTPException(status_code=409, detail=f"There is already a {body.period} session on {body.date}.") from exc
     enqueue_fit(db, athlete.id)
-    return {"session": session_record(ts)}
+    return {"session": session_json(ts)}
 
 
 @router.get("/athletes/{athlete_id}/sessions")
 def list_sessions(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
-    return {"sessions": [session_record(s) for s in load_sessions(db, athlete.id)]}
+    return {"sessions": [session_json(s) for s in load_sessions(db, athlete.id)]}
 
 
 @router.post("/athletes/{athlete_id}/sessions", status_code=201)
@@ -73,7 +73,7 @@ def create_session(body: SessionIn, athlete: User = Depends(athlete_for_write), 
 
 @router.get("/athletes/{athlete_id}/sessions/{session_id}")
 def get_session(session_id: str, athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
-    return {"session": session_record(_get_session(db, athlete, session_id))}
+    return {"session": session_json(_get_session(db, athlete, session_id))}
 
 
 @router.put("/athletes/{athlete_id}/sessions/{session_id}")

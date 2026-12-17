@@ -44,7 +44,7 @@ export function fitnessTrend(s: Summary, c: C): { data: Data[]; layout: Partial<
     data.push({ x: sessions.map((x) => x.date), y: sessions.map((x) => x.normalized_pace[target]), type: "scatter", mode: "markers",
       name: `Sessions near ${target} mmol/L (normalized)`, legendgroup: target,
       marker: { color, size: 8, line: { color: c.card, width: 2 } },
-      customdata: sessions.map((x) => [x.workout_type ?? "", pace(x.mean_pace_s_per_km), x.mean_lactate.toFixed(1),
+      customdata: sessions.map((x) => [x.label ?? x.workout_type ?? "", pace(x.mean_pace_s_per_km), x.mean_lactate.toFixed(1),
         paceBoth(x.normalized_pace[target]), perUnit(x.form_s_per_km)]) as unknown as number[],
       hovertemplate: "%{x} – %{customdata[0]}<br>Ran %{customdata[1]} at %{customdata[2]} mmol/L<br>Normalized: %{customdata[3]}" +
         `<br>Day form vs. trend: %{customdata[4]:+.1f} ${sPer()}<extra>${target} mmol/L</extra>` });

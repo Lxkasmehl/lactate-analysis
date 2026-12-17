@@ -645,6 +645,9 @@ def summarize(fit_result: FitnessFit, targets: list[float]) -> dict:
                 "date": str(first["date"].date()),
                 "period": first.get("session_period"),
                 "workout_type": first.get("workout_type") if pd.notna(first.get("workout_type")) else None,
+                # What to call the session: its structure from the reps, or the logged type for older data.
+                "label": first.get("structure") if pd.notna(first.get("structure", None)) else
+                (first.get("workout_type") if pd.notna(first.get("workout_type")) else None),
                 "surface": first.get("surface") if pd.notna(first.get("surface")) else None,
                 "rep_distance_m": float(first["rep_distance_m"]) if pd.notna(first.get("rep_distance_m")) else None,
                 "mean_rep_time_s": round(float(rows["rep_time_s"].mean()), 1),

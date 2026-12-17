@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatTime, parseTime } from "./format";
-import { applyQuick, emptyForm, formFromRecord, quickMainLabel, quickText, recordFromForm, rowsFromWorkout, type SessionRecord } from "./sessions";
+import { applyQuick, emptyForm, formFromRecord, loggedEarlier, quickMainLabel, quickText, recordFromForm, rowsFromWorkout, type SessionRecord } from "./sessions";
 
 describe("times", () => {
   it("parses and formats", () => {
@@ -37,13 +37,30 @@ describe("session form", () => {
   });
 
   it("keeps the stored summary of imported sessions", () => {
-    const s: SessionRecord = { date: "2025-05-01", period: "PM", workout_type: "Long Reps", surface: "Track", temperature_c: 10,
+    const s: SessionRecord = { date: "2025-05-01", period: "PM", workout_type: "Long Reps", is_race: false, earlier_hard_session: null,
+      surface: "Track", temperature_c: 10,
       humidity_pct: null, shoe: "Racer", strava_activity_id: "1", notes: "",
       reps: [{ number: 4, distance_m: 1600, duration_s: 320, rest_s: 60, rest_type: "Stand", heart_rate: 170, incline_pct: null, surface: null }],
       measurements: [{ after_rep: 4, mmol: 2.3, workout_type: null, prev_avg_pace_s: 201, prev_fastest_pace_s: 199, prev_slowest_pace_s: 203 }] };
     const result = recordFromForm(formFromRecord(s));
     expect("record" in result && result.record.measurements[0].prev_avg_pace_s).toBe(201);
     expect("record" in result && result.record.reps[0].duration_s).toBe(320);
+    expect("record" in result && result.record.workout_type).toBe("Long Reps"); // older label kept
+  });
+
+  it("race flag and earlier session", () => {
+    const old: SessionRecord = { date: "2025-05-01", period: "PM", workout_type: "Race", is_race: true, earlier_hard_session: null,
+      surface: "Track", temperature_c: 10, humidity_pct: null, shoe: null, strava_activity_id: null, notes: "",
+      reps: [{ number: 1, distance_m: 5000, duration_s: 960, rest_s: null, rest_type: null, heart_rate: null, incline_pct: null, surface: null }],
+      measurements: [{ after_rep: 1, mmol: 9, workout_type: null, prev_avg_pace_s: null, prev_fastest_pace_s: null, prev_slowest_pace_s: null }] };
+    const f = formFromRecord(old);
+    f.isRace = false;
+    const r = recordFromForm(f);
+    expect("record" in r && [r.record.is_race, r.record.workout_type]).toEqual([false, null]);
+    const am = { ...old, id: "a", period: "AM" as const };
+    expect(loggedEarlier([am], "2025-05-01", "PM")).toBe(true);
+    expect(loggedEarlier([am], "2025-05-01", "AM")).toBe(false);
+    expect(loggedEarlier([am], "2025-05-01", "PM", "a")).toBe(false);
   });
 });
 
