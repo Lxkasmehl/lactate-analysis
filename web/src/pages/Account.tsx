@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { CoachesSection } from "./Coaching";
 import { api, type Passkey, type User } from "../api";
 import { passkeyRegister, useSetUser } from "../auth";
@@ -7,10 +9,12 @@ import { Button, Card, Check, ErrorText, Field, Input, Muted, Note, PageHeader, 
 import { StravaNotice } from "../components/StravaNotice";
 import { useThemeChoice, type ThemeChoice } from "../theme";
 
-export function Account({ user }: { user: User }) {
+export function Account({ user, logout }: { user: User; logout: () => void }) {
   return (
     <>
-      <PageHeader title="Account" sub={`Signed in as ${user.email}`} />
+      {/* On phones the sidebar (with its sign-out entry) is hidden, so the account page carries one. */}
+      <PageHeader title="Account" sub={`Signed in as ${user.email}`}
+        actions={<Button variant="ghost" className="lg:hidden" onClick={logout}><LogOut size={14} /> Sign out</Button>} />
       <Profile user={user} />
       <CoachesSection />
       <Section title="Connections">
@@ -64,6 +68,7 @@ function Profile({ user }: { user: User }) {
 
 function YourData() {
   const setUser = useSetUser();
+  const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [donate, setDonate] = useState(false);
   const [open, setOpen] = useState(false);
@@ -73,6 +78,7 @@ function YourData() {
     setError("");
     try {
       await api("/api/auth/delete-account", { method: "POST", json: { password, donateForResearch: donate } });
+      navigate("/", { replace: true });
       setUser(null);
     } catch (err) {
       setError((err as Error).message);

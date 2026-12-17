@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, Route, Routes, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, type Athlete, type User } from "./api";
 import { useMe, useSetUser } from "./auth";
 import { Spinner } from "./components/ui";
@@ -42,6 +42,7 @@ function SignedOut() {
 
 function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setTheme: (t: Theme) => void }) {
   const setUser = useSetUser();
+  const navigate = useNavigate();
   const { data } = useQuery({ queryKey: ["athletes"], queryFn: () => api<{ athletes: Athlete[] }>("/api/athletes") });
   const { data: links } = useLinks();
   const athletes = data?.athletes ?? [];
@@ -49,7 +50,8 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
   // An invite opened before signing in (possibly before signing up) is accepted now.
   const [invite] = useState(takeInvite);
   async function logout() {
-    await api("/api/auth/logout", { method: "POST" });
+    await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    navigate("/", { replace: true });
     setUser(null);
   }
   const own = { athleteId: user.id, base: "", canEdit: user.healthDataConsent, name: null };
@@ -59,7 +61,7 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
         <Route path="/coaching" element={<div className="page-enter"><Coaching /></div>} />
         <Route path="/athletes/:id/*" element={<CoachedArea athletes={athletes} />} />
         <Route path="/coach-invite" element={<AcceptInvite token={invite ?? undefined} />} />
-        <Route path="/account" element={<div className="page-enter"><Account user={user} /></div>} />
+        <Route path="/account" element={<div className="page-enter"><Account user={user} logout={logout} /></div>} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/imprint" element={<Imprint />} />
         <Route path="/verify" element={<Navigate to="/" replace />} />

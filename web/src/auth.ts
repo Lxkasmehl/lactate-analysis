@@ -20,8 +20,11 @@ export function useMe() {
 export function useSetUser() {
   const qc = useQueryClient();
   return (user: User | null) => {
-    if (user === null) qc.clear();
+    // Signing out: mark "me" as signed out first (the page watches that query, so it switches to the sign-in screen
+    // at once), then drop everything else that belonged to the account. Clearing "me" itself would leave the page
+    // watching a removed query until a reload.
     qc.setQueryData(["me"], user);
+    if (user === null) qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
   };
 }
 
