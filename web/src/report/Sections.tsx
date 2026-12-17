@@ -42,7 +42,7 @@ export function StandardConditions({ s }: { s: Summary }) {
       <p>
         As of the week of {s.status.as_of_week}. Negative = faster. The paces are converted to the same standard so weeks can be
         compared: 5-minute reps with 60 s standing rest, about 15 minutes of reps into the session, on the track, 15°C or cooler,
-        first session of the day.
+        morning, first session of the day.
       </p>
     </Explain>
   );

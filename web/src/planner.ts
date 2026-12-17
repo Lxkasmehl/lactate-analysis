@@ -40,6 +40,8 @@ export const ENVIRONMENTS: Environment[] = ["Track", "Indoor track", "Treadmill"
 export interface PlanOptions {
   workout: string; lactate: number; env: Environment; incline: number; temperature: number;
   humidity: number | null; jogRest: boolean; secondSession: boolean; shoe: string;
+  /** Afternoon or evening instead of morning; a second session of the day is always in the afternoon. */
+  afternoon?: boolean;
   /** "even": every rep aims at the target. "build": the first rep starts safely below it, the last one reaches it. */
   pacing?: Pacing;
   /** s/km slower than the trend: estimated fitness lost around a break (not yet back through workouts). */
@@ -91,6 +93,7 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
       cost(c, "heat") * (indoor ? 0 : Math.max(opts.temperature - ST.temperature_c, 0)) +
       cost(c, "humidity") * (indoor || opts.humidity == null ? 0 : Math.max(opts.humidity - ST.humidity_pct, 0) / 10) +
       cost(c, "jog_rest") * (opts.jogRest ? 1 : 0) +
+      cost(c, "afternoon") * (opts.afternoon || opts.secondSession ? 1 : 0) +
       cost(c, "second_session") * (opts.secondSession ? 1 : 0) +
       shoe;
     let workDoneS = 0;

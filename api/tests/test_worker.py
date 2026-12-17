@@ -62,3 +62,20 @@ def test_fit_eta_from_earlier_fits_and_queue(make_user, db):
     eta = fit_eta(db, queued_b)
     assert eta["ahead"] == 1 and 195 <= eta["waitSeconds"] <= 205
     assert eta["expectedSeconds"] == 300  # b has no fits of its own: anyone's
+
+
+def test_new_model_version_requeues(make_user, db):
+    import datetime as dt
+    from lactate_analysis.fitness_model import MODEL_VERSION
+    from lactate_api.models import ModelRun
+    from lactate_api.service import enqueue_outdated
+    old, new = make_user("old@example.com"), make_user("new@example.com")
+    now = dt.datetime.now(dt.timezone.utc)
+    db.add(ModelRun(athlete_id=old.id, status="done", summary={"headline": "x"}, finished_at=now))
+    db.add(ModelRun(athlete_id=new.id, status="done", summary={"headline": "x", "model_version": MODEL_VERSION}, finished_at=now))
+    db.commit()
+    assert enqueue_outdated(db) == 1
+    db.commit()
+    queued = db.query(ModelRun).filter_by(status="queued").all()
+    assert [r.athlete_id for r in queued] == [old.id]
+    assert enqueue_outdated(db) == 1 and db.query(ModelRun).filter_by(status="queued").count() == 1  # no duplicate

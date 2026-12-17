@@ -3,7 +3,7 @@ import { parseWorkout, plan, type PlanOptions } from "./planner";
 import type { Planner } from "./types";
 
 const keys = ["rep_duration", "rest_fraction", "accumulated_work", "indoor", "treadmill", "road", "offroad", "incline",
-  "heat", "humidity", "jog_rest", "second_session"];
+  "heat", "humidity", "jog_rest", "afternoon", "second_session"];
 
 function planner(overrides: Partial<Record<string, number>> = {}): Planner {
   const cost = keys.map((k) => overrides[k] ?? 0);
@@ -74,5 +74,15 @@ describe("correction since the last measurement", () => {
     const without = plan(planner(), null, { ...opts, pacing: "even" });
     const slower = plan(planner(), null, { ...opts, pacing: "even", offsetS: 5 });
     slower.forEach((r, i) => expect(r.pace.med).toBeCloseTo(without[i].pace.med + 5, 0));
+  });
+});
+
+describe("time of day", () => {
+  it("adds the afternoon effect, and a second session is always in the afternoon", () => {
+    const P = planner({ afternoon: 3, second_session: -4 });
+    const even = { ...opts, pacing: "even" as const };
+    const morning = plan(P, null, even)[0].pace.med;
+    expect(plan(P, null, { ...even, afternoon: true })[0].pace.med).toBeCloseTo(morning + 3, 1);
+    expect(plan(P, null, { ...even, secondSession: true })[0].pace.med).toBeCloseTo(morning + 3 - 4, 1);
   });
 });

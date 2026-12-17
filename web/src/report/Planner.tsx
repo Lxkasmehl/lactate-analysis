@@ -21,7 +21,7 @@ export function PlannerView({ s }: { s: Summary }) {
   const P = s.fitness.planner;
   const HR = s.heart_rate?.planner ?? null;
   const [form, setForm] = useState({ workout: "3x10min/60s", lactate: "2.0", env: "Track" as Environment, incline: "1",
-    temperature: "15", humidity: "", jogRest: false, secondSession: false, shoe: "", pacing: "build" as Pacing });
+    temperature: "15", humidity: "", jogRest: false, secondSession: false, afternoon: false, shoe: "", pacing: "build" as Pacing });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const treadmill = form.env === "Treadmill";
   const indoor = treadmill || form.env === "Indoor track";
@@ -30,7 +30,7 @@ export function PlannerView({ s }: { s: Summary }) {
     const opts: PlanOptions = {
       workout: form.workout, lactate: num(form.lactate) ?? 2, env: form.env, incline: num(form.incline) ?? 0,
       temperature: num(form.temperature) ?? P.standard.temperature_c, humidity: num(form.humidity),
-      jogRest: form.jogRest, secondSession: form.secondSession, shoe: form.shoe, pacing: form.pacing, offsetS,
+      jogRest: form.jogRest, secondSession: form.secondSession, afternoon: form.afternoon, shoe: form.shoe, pacing: form.pacing, offsetS,
     };
     if (opts.lactate <= Math.max(...P.baseline) + 0.1 || opts.lactate > 6) return { error: "Pick a target lactate between about 1.2 and 6 mmol/L." };
     try {
@@ -98,7 +98,16 @@ export function PlannerView({ s }: { s: Summary }) {
             </>
           )}
           <Check className="col-span-2 self-start pb-0" label="Jogging rest" checked={form.jogRest} onChange={(e) => set("jogRest", e.target.checked)} />
-          <Check className="col-span-2 self-start pb-0" label="Second session today" checked={form.secondSession} onChange={(e) => set("secondSession", e.target.checked)} />
+          <Field label="Time of day" className="col-span-2">
+            <div className="flex gap-1">
+              {([[false, "Morning"], [true, "Afternoon / evening"]] as const).map(([v, l]) => (
+                <button key={l} type="button" onClick={() => setForm((f) => ({ ...f, afternoon: v, secondSession: v ? f.secondSession : false }))}
+                  className={`flex-1 rounded-md border py-1.5 text-[13px] ${(form.afternoon || form.secondSession) === v ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover"}`}>{l}</button>
+              ))}
+            </div>
+          </Field>
+          <Check className="col-span-2 self-start pb-0" label="Second session today (hard session this morning)" checked={form.secondSession}
+            onChange={(e) => setForm((f) => ({ ...f, secondSession: e.target.checked, afternoon: e.target.checked || f.afternoon }))} />
         </div>
       </Panel>
       <div className="min-w-0">

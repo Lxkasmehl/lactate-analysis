@@ -105,6 +105,9 @@ class Factor:
     rationale: str
 
 
+# Bump when the model changes in a way that changes results: stored analyses from another version are redone.
+MODEL_VERSION = "2026-12-17-afternoon"
+
 FACTORS: list[Factor] = [
     Factor(
         "rep_duration", "Longer reps", "per doubling of rep duration (vs. 5 min)", 6.0, 3.0,
@@ -160,9 +163,15 @@ FACTORS: list[Factor] = [
         "Active recovery clears lactate faster but keeps working; net effect unclear.",
     ),
     Factor(
+        "afternoon", "Afternoon or evening (vs. morning)", "on/off", 0.0, 3.0,
+        "Time of day on its own, whether or not there was a session earlier: body temperature and "
+        "performance peak in the late afternoon, and lactate at the same pace can differ between "
+        "morning and evening (circadian effects; studies disagree on size and direction).",
+    ),
+    Factor(
         "second_session", "Second session of the day", "on/off", 0.0, 5.0,
         "Double-threshold PM sessions start pre-fatigued and partly glycogen-depleted; the "
-        "direction of the effect on lactate is debated.",
+        "direction of the effect on lactate is debated. On top of the afternoon effect.",
     ),
 ]
 
@@ -239,13 +248,15 @@ def build_design(df: pd.DataFrame) -> pd.DataFrame:
     design["heat"] = (temperature - STANDARD_TEMPERATURE_C).clip(lower=0.0)
     design["humidity"] = ((humidity - STANDARD_HUMIDITY_PCT).clip(lower=0.0) / 10.0).fillna(0.0)
     design["jog_rest"] = rest_type.isin(["Jog", "Float"]).astype(float)
+    design["afternoon"] = df["session_period"].astype(str).str.upper().eq("PM").astype(float) \
+        if "session_period" in df else 0.0
     design["second_session"] = df["had_earlier_session_today"].astype(float)
     return design[[f.key for f in FACTORS]]
 
 
 def structure_design(rep_time_s: float, rest_s: float) -> np.ndarray:
     """Condition vector for a workout structure under otherwise standard
-    conditions (track, cool, mid-session, first session of the day)."""
+    conditions (track, cool, mid-session, morning, first session of the day)."""
     row = {f.key: 0.0 for f in FACTORS}
     row["rep_duration"] = np.log2(rep_time_s / STANDARD_REP_TIME_S)
     row["rest_fraction"] = (rest_s / (rep_time_s + rest_s) - STANDARD_REST_FRACTION) * 10.0

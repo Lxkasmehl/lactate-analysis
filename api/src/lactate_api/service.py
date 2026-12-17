@@ -8,6 +8,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from lactate_analysis.fitness_model import MODEL_VERSION
 from lactate_analysis.records import describe_session
 
 from .models import Cycle, LactateMeasurement, ModelRun, Rep, Shoe, TrainingSession
@@ -103,11 +104,27 @@ def analysis_input(db: Session, athlete_id: str) -> tuple[list[dict], list[dict]
     records = [session_record(s) for s in load_sessions(db, athlete_id)]
     cycles = cycle_definitions(db, athlete_id)
     model_input = {
+        "model": MODEL_VERSION,  # a new model version never reuses an old fit
         "sessions": [{k: v for k, v in r.items() if k not in ("id", "notes", "source")} for r in records],
         "cycles": [{"label": c["label"], "start": str(c["start_date"]), "end": str(c["end_date"])} for c in cycles],
     }
     digest = hashlib.sha256(json.dumps(model_input, sort_keys=True, default=str).encode()).hexdigest()
     return records, cycles, digest
+
+
+def enqueue_outdated(db: Session) -> int:
+    """Queue a fit for every athlete whose latest analysis was made by another model version."""
+    from .models import User
+    count = 0
+    for athlete_id in db.scalars(select(ModelRun.athlete_id).where(ModelRun.status == "done").distinct()):
+        if db.get(User, athlete_id) is None:
+            continue
+        latest = db.scalar(select(ModelRun).where(ModelRun.athlete_id == athlete_id, ModelRun.status == "done")
+                           .order_by(ModelRun.finished_at.desc()).limit(1))
+        if (latest.summary or {}).get("model_version") != MODEL_VERSION:
+            enqueue_fit(db, athlete_id)
+            count += 1
+    return count
 
 
 def enqueue_fit(db: Session, athlete_id: str) -> ModelRun:

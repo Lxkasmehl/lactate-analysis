@@ -77,7 +77,8 @@ def analyze(records: list[dict], cycles: list[dict]) -> dict:
     frame = engine_records.frame_from_sessions(records)
     if frame.empty:
         raise ValueError("No lactate measurements yet.")
-    return finite(pipeline.analyze(frame, cycles, seed=SEED))
+    from lactate_analysis.fitness_model import MODEL_VERSION
+    return {**finite(pipeline.analyze(frame, cycles, seed=SEED)), "model_version": MODEL_VERSION}
 
 
 def process(url: str, run: ModelRun) -> None:
@@ -156,6 +157,15 @@ def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopping.set())
     log.info("worker started")
+    try:
+        from .service import enqueue_outdated
+        with get_sessionmaker(url)() as db:
+            n = enqueue_outdated(db)
+            db.commit()
+        if n:
+            log.info("queued %d fits made by an older model version", n)
+    except Exception:  # noqa: BLE001
+        log.exception("checking model versions failed")
     last_feedback = 0.0
     last_garmin = 0.0
     while not stopping.is_set():
