@@ -7,6 +7,7 @@ import { Spinner } from "./components/ui";
 import { takeInvite } from "./config";
 import { setUnit } from "./format";
 import { Account, Consent } from "./pages/Account";
+import { Admin } from "./pages/admin/Admin";
 import { AthleteArea } from "./pages/AthleteArea";
 import { ScopeContext } from "./data";
 import { Shell } from "./Shell";
@@ -64,6 +65,7 @@ function SignedIn({ user, theme, setTheme }: { user: User; theme: Theme; setThem
         <Route path="/account" element={<div className="page-enter"><Account user={user} logout={logout} /></div>} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/imprint" element={<Imprint />} />
+        {user.isAdmin && <Route path="/admin/*" element={<Admin user={user} />} />}
         <Route path="/verify" element={<Navigate to="/" replace />} />
         <Route path="/*" element={invite ? <AcceptInvite token={invite} /> : (
           <ScopeContext.Provider value={own}>

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import feedback, mail
 from .deps import SESSION_COOKIE, _aware, current_user, db_dep, settings_dep
-from .models import AuthSession, CoachLink, Cycle, EmailToken, Feedback, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, User
+from .models import AuthSession, CoachLink, Cycle, EmailToken, Feedback, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, UsageEvent, User
 from .routes_auth import _check_rate_limit, _fail, client_ip, start_session, user_json
 from .security import hash_password, new_token, password_problem, token_hash, verify_password
 from . import training
@@ -223,6 +223,10 @@ def export(user: User = Depends(current_user), db: Session = Depends(db_dep)):
         "feedback": [{"category": f.category, "message": f.message, "expected": f.expected, "page": f.page, "panel": f.panel,
                       "contact_ok": f.contact_ok, "created_at": iso(f.created_at)}
                      for f in db.scalars(select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.created_at)).all()],
+        "usage_statistics": [{"at": iso(e.at), "kind": e.kind, "name": e.name, "device": e.device, "browser": e.browser,
+                              "os": e.os, "language": e.lang, "time_zone": e.tz, "referrer": e.referrer}
+                             for e in db.scalars(select(UsageEvent).where(UsageEvent.user_id == user.id)
+                                                 .order_by(UsageEvent.at)).all()],
         "latest_analysis": latest.summary if latest else None,
     }
     return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="lactate-export.json"'})

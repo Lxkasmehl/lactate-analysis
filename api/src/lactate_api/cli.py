@@ -80,6 +80,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--admin", action="store_true")
     p = sub.add_parser("set-password")
     p.add_argument("--email", required=True)
+    p = sub.add_parser("set-admin", help="give (or with --off take away) the operator statistics page")
+    p.add_argument("--email", required=True)
+    p.add_argument("--off", action="store_true")
     p = sub.add_parser("import-sheet")
     p.add_argument("--email", required=True)
     p.add_argument("--source", required=True)
@@ -110,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(problem)
             user.password_hash = hash_password(password)
             print("Password changed.")
+        elif args.cmd == "set-admin":
+            user = _user(db, args.email)
+            user.is_admin = not args.off
+            print(f"{user.email} is {'now' if user.is_admin else 'no longer'} an admin.")
         elif args.cmd == "import-sheet":
             n = import_sheet(db, _user(db, args.email), args.source, args.replace)
             print(f"Imported {n} sessions; a model fit is queued.")

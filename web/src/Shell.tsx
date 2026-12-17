@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Calculator, CircleUser, LayoutDashboard, ListChecks, LogOut, Moon, Plus, Sun, Users } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Calculator, CircleUser, LayoutDashboard, ListChecks, LogOut, Moon, Plus, Sun, Users } from "lucide-react";
 import { FeedbackProvider } from "./components/Feedback";
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -57,6 +57,12 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
             <SideLink to="/coaching" label="Athletes" icon={Users} />
           </>
         )}
+        {user.isAdmin && (
+          <>
+            <div className="mt-6 mb-1 px-2 text-[11px] font-medium uppercase tracking-wider text-ink-3">Operator</div>
+            <SideLink to="/admin" label="Admin" icon={BarChart3} />
+          </>
+        )}
         <div className="flex-1" />
         <nav className="flex flex-col gap-0.5 border-t border-line pt-3">
           <SideLink to="/account" label="Account" icon={CircleUser} />
@@ -73,6 +79,11 @@ export function Shell({ user, athletes, coaching, theme, setTheme, logout, child
         <Link to="/" className="flex items-center gap-1.5 font-semibold tracking-tight"><Logo /> Lactate</Link>
         {coaching && <AthletePicker athletes={others} current={viewing?.id ?? null} compact />}
         <span className="flex-1" />
+        {user.isAdmin && (
+          <NavLink to="/admin" aria-label="Admin" className={({ isActive }) => cx("rounded-md p-2 hover:bg-hover", isActive ? "text-accent" : "text-ink-2")}>
+            <BarChart3 size={18} />
+          </NavLink>
+        )}
         <button onClick={toggleTheme} aria-label="Toggle dark mode" className="rounded-md p-2 text-ink-2 hover:bg-hover">
           {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
         </button>

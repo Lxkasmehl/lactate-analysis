@@ -308,3 +308,36 @@ class Feedback(TimestampMixin, Base):
     sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str] = mapped_column(Text, default="")
+
+
+# ---------- usage statistics ----------
+
+class UsageEvent(Base):
+    """A page view (kind "view", sent by the browser) or a successful change through the API (kind "action").
+    No IP address or user agent is stored: `visitor` is a hash of both with a salt that is replaced every day,
+    so one visitor can be counted within a day but not followed across days. Signed-in events carry the account
+    (deleted with it). Kept for a year (analytics.RETENTION)."""
+    __tablename__ = "usage_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # view, action
+    name: Mapped[str] = mapped_column(String(200))  # page path with ids replaced, or "POST /api/..." route
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    visitor: Mapped[str] = mapped_column(String(16), default="", index=True)
+    scope: Mapped[str] = mapped_column(String(10), default="")  # own, coach (someone else's data), "" (no athlete)
+    referrer: Mapped[str] = mapped_column(String(200), default="")  # host only, other sites only
+    device: Mapped[str] = mapped_column(String(10), default="")  # phone, tablet, desktop
+    browser: Mapped[str] = mapped_column(String(20), default="")
+    os: Mapped[str] = mapped_column(String(20), default="")
+    lang: Mapped[str] = mapped_column(String(10), default="")
+    tz: Mapped[str] = mapped_column(String(50), default="")
+    props: Mapped[dict | None] = mapped_column(JSON)
+
+
+class AnalyticsSalt(Base):
+    """Today's salt for visitor hashes; older ones are deleted, which makes old hashes unlinkable."""
+    __tablename__ = "analytics_salts"
+
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    salt: Mapped[str] = mapped_column(String(64))
