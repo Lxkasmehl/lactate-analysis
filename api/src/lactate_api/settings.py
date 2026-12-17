@@ -31,6 +31,10 @@ class Settings:
     operator_address: str = field(default_factory=lambda: os.environ.get("LACTATE_OPERATOR_ADDRESS", ""))
     operator_email: str = field(default_factory=lambda: os.environ.get("LACTATE_OPERATOR_EMAIL", ""))
     registration_enabled: bool = field(default_factory=lambda: _bool("LACTATE_REGISTRATION", False))
+    # Watch data from a Garmin bridge service in the same network (the operator's own account only): base URL and the
+    # e-mail of the app account the data belong to. Without both, nothing is fetched.
+    garmin_url: str = field(default_factory=lambda: os.environ.get("LACTATE_GARMIN_URL", ""))
+    garmin_athlete: str = field(default_factory=lambda: os.environ.get("LACTATE_GARMIN_ATHLETE", ""))
     # Strava connection: without a client id the app says it is still pending. Strava limits new apps to a few athletes.
     strava_client_id: str = field(default_factory=lambda: os.environ.get("LACTATE_STRAVA_CLIENT_ID", ""))
     strava_capacity: int = field(default_factory=lambda: int(os.environ.get("LACTATE_STRAVA_CAPACITY", "10") or 10))

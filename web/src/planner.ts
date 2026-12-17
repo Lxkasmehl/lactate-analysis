@@ -42,6 +42,8 @@ export interface PlanOptions {
   humidity: number | null; jogRest: boolean; secondSession: boolean; shoe: string;
   /** "even": every rep aims at the target. "build": the first rep starts safely below it, the last one reaches it. */
   pacing?: Pacing;
+  /** s/km slower than the trend: estimated fitness lost since the last measurement (a break, less training). */
+  offsetS?: number;
 }
 export type Pacing = "even" | "build";
 export interface Range { med: number; lo: number; hi: number }
@@ -75,7 +77,7 @@ export function plan(P: Planner, HR: HeartRatePlanner | null, opts: PlanOptions)
     const b = P.baseline[d];
     curve.push({ b, steep: P.steepness[d] });
     const level = Math.log((opts.lactate - b) / (P.reference_lactate - b));
-    const base = P.fitness_now[d] - level / P.steepness[d];
+    const base = P.fitness_now[d] - level / P.steepness[d] + (opts.offsetS ?? 0);
     // Lactate over a session at constant pace, per 10 min of reps: the average at
     // the reference level plus how it changes with the target level.
     const driftPer10 = cost(c, "accumulated_work") + (P.drift_vs_level[d] * level) / P.steepness[d];

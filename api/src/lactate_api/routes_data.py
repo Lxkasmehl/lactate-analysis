@@ -10,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .deps import athlete_for_read, athlete_for_write, current_user, db_dep
-from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingSession, User
+from . import training
+from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingPhase, TrainingSession, User
 from .schemas import SessionIn
 from . import watch
 from .service import _aware, apply_session, enqueue_fit, fit_eta, latest_runs, load_sessions, session_json
@@ -125,6 +126,74 @@ def create_cycle(body: CycleIn, athlete: User = Depends(athlete_for_write), db: 
     return {"cycle": _cycle_json(cycle)}
 
 
+@router.put("/athletes/{athlete_id}/cycles/{cycle_id}")
+def update_cycle(cycle_id: str, body: CycleIn, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    cycle = db.get(Cycle, cycle_id)
+    if cycle is None or cycle.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if body.end_date and body.end_date < body.start_date:
+        raise HTTPException(status_code=400, detail="The end is before the start.")
+    cycle.label, cycle.start_date, cycle.end_date = body.label, body.start_date, body.end_date
+    enqueue_fit(db, athlete.id)
+    return {"cycle": _cycle_json(cycle)}
+
+
+# ---------- breaks and reduced training ----------
+
+class PhaseIn(BaseModel):
+    kind: str = Field(pattern="^(break|reduced)$")
+    start_date: dt.date
+    end_date: dt.date | None = None
+    note: str = Field(default="", max_length=300)
+
+
+def _own_phase(db: Session, athlete: User, phase_id: str) -> TrainingPhase:
+    phase = db.get(TrainingPhase, phase_id)
+    if phase is None or phase.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if phase.source != "manual":
+        raise HTTPException(status_code=400, detail="This one comes from your watch data; add your own entry instead.")
+    return phase
+
+
+def _check_phase(body: PhaseIn) -> None:
+    if body.end_date and body.end_date < body.start_date:
+        raise HTTPException(status_code=400, detail="The end is before the start.")
+    if body.start_date > training.today():
+        raise HTTPException(status_code=400, detail="The start is in the future.")
+
+
+@router.get("/athletes/{athlete_id}/training")
+def training_overview(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
+    """Breaks and reduced training, and running per week where watch data exist."""
+    return {"phases": [training.phase_json(p) for p in training.load_phases(db, athlete.id)],
+            "weeks": training.weeks_json(db, athlete.id)}
+
+
+@router.post("/athletes/{athlete_id}/phases", status_code=201)
+def create_phase(body: PhaseIn, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    _check_phase(body)
+    phase = TrainingPhase(athlete_id=athlete.id, source="manual", **body.model_dump())
+    db.add(phase)
+    db.flush()
+    return {"phase": training.phase_json(phase)}
+
+
+@router.put("/athletes/{athlete_id}/phases/{phase_id}")
+def update_phase(phase_id: str, body: PhaseIn, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    _check_phase(body)
+    phase = _own_phase(db, athlete, phase_id)
+    for key, value in body.model_dump().items():
+        setattr(phase, key, value)
+    return {"phase": training.phase_json(phase)}
+
+
+@router.delete("/athletes/{athlete_id}/phases/{phase_id}")
+def delete_phase(phase_id: str, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
+    db.delete(_own_phase(db, athlete, phase_id))
+    return {"ok": True}
+
+
 @router.delete("/athletes/{athlete_id}/cycles/{cycle_id}")
 def delete_cycle(cycle_id: str, athlete: User = Depends(athlete_for_write), db: Session = Depends(db_dep)):
     cycle = db.get(Cycle, cycle_id)
@@ -157,8 +226,10 @@ def analysis(athlete: User = Depends(athlete_for_read), db: Session = Depends(db
     pending_json = _run_json(pending)
     if pending_json is not None:
         pending_json["eta"] = fit_eta(db, pending)
-    return {"summary": done.summary if done else None, "run": _run_json(done), "pending": pending_json,
-            "failed": _run_json(failed)}
+    summary = done.summary if done else None
+    return {"summary": summary, "run": _run_json(done), "pending": pending_json, "failed": _run_json(failed),
+            # Since the last measurement: computed on every call, so an entered break counts at once (no new fit).
+            "correction": training.correction_json(db, athlete.id, summary)}
 
 
 @router.post("/athletes/{athlete_id}/analysis/refresh", status_code=202)

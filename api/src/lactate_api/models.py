@@ -132,6 +132,36 @@ class CoachLink(TimestampMixin, Base):
 
 # ---------- training data ----------
 
+class TrainingPhase(TimestampMixin, Base):
+    """A break or a stretch of reduced training. Entered by the athlete (manual) or found in watch data (garmin);
+    the athlete's own entries win where they overlap."""
+    __tablename__ = "training_phases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # break, reduced
+    start_date: Mapped[dt.date] = mapped_column(Date)
+    end_date: Mapped[dt.date | None] = mapped_column(Date)  # None = still going
+    note: Mapped[str] = mapped_column(String(300), default="")
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual, garmin
+
+
+class TrainingDay(Base):
+    """Running per day from the watch (only where a watch connection exists): volume and the raw sums for the
+    efficiency of easy runs (meters per heartbeat)."""
+    __tablename__ = "training_days"
+    __table_args__ = (UniqueConstraint("athlete_id", "date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date)
+    run_km: Mapped[float] = mapped_column(Float, default=0.0)
+    run_min: Mapped[float] = mapped_column(Float, default=0.0)
+    runs: Mapped[int] = mapped_column(Integer, default=0)
+    easy_m: Mapped[float] = mapped_column(Float, default=0.0)
+    easy_beats: Mapped[float] = mapped_column(Float, default=0.0)
+
+
 class Shoe(TimestampMixin, Base):
     __tablename__ = "shoes"
     __table_args__ = (UniqueConstraint("athlete_id", "name"),)
@@ -249,7 +279,6 @@ class ResearchSession(Base):
     sequence: Mapped[int] = mapped_column(Integer)
     month: Mapped[str] = mapped_column(String(7))  # YYYY-MM
     data: Mapped[dict] = mapped_column(JSON)
-
 
 
 

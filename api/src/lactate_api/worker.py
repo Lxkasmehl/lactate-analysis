@@ -26,6 +26,7 @@ IDLE_SECONDS = 5
 HEARTBEAT_SECONDS = 30
 STALE_AFTER = dt.timedelta(minutes=20)
 FEEDBACK_RETRY_SECONDS = 600
+GARMIN_SYNC_SECONDS = 6 * 3600
 SEED = 0
 
 
@@ -111,6 +112,32 @@ def process(url: str, run: ModelRun) -> None:
         db.close()
 
 
+def garmin_sync(url: str, settings) -> None:
+    """Running per day from the Garmin bridge for the one configured account (history once, then two weeks)."""
+    import httpx
+    from sqlalchemy import func
+
+    from . import training
+    from .models import User
+
+    if not (settings.garmin_url and settings.garmin_athlete):
+        return
+    with get_sessionmaker(url)() as db:
+        user = db.scalar(select(User).where(func.lower(User.email) == settings.garmin_athlete.strip().lower()))
+        if user is None:
+            log.warning("garmin sync: no account for the configured e-mail")
+            return
+
+        def fetch(start: dt.date, end: dt.date) -> list[dict]:
+            r = httpx.get(f"{settings.garmin_url.rstrip('/')}/activities",
+                          params={"date": start.isoformat(), "end": end.isoformat()}, timeout=120)
+            r.raise_for_status()
+            return r.json()["activities"]
+
+        stored = training.sync(db, user.id, fetch, pause=lambda: time.sleep(2))
+        log.info("garmin sync: %d days with running", stored)
+
+
 def run_once(url: str) -> bool:
     """Process one queued run; False when there was none."""
     with get_sessionmaker(url)() as db:
@@ -130,7 +157,14 @@ def main() -> None:
         signal.signal(sig, lambda *_: stopping.set())
     log.info("worker started")
     last_feedback = 0.0
+    last_garmin = 0.0
     while not stopping.is_set():
+        if time.monotonic() - last_garmin > GARMIN_SYNC_SECONDS or last_garmin == 0.0:
+            last_garmin = time.monotonic()
+            try:
+                garmin_sync(url, get_settings())
+            except Exception:  # noqa: BLE001 - Garmin down must not stop the fits
+                log.exception("garmin sync failed")
         if time.monotonic() - last_feedback > FEEDBACK_RETRY_SECONDS:
             last_feedback = time.monotonic()
             try:

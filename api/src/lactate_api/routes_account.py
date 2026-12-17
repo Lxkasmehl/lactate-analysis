@@ -15,6 +15,7 @@ from .deps import SESSION_COOKIE, _aware, current_user, db_dep, settings_dep
 from .models import AuthSession, CoachLink, Cycle, EmailToken, Feedback, LoginAttempt, ModelRun, Passkey, ResearchSession, Shoe, User
 from .routes_auth import _check_rate_limit, _fail, client_ip, start_session, user_json
 from .security import hash_password, new_token, password_problem, token_hash, verify_password
+from . import training
 from .service import load_sessions, session_record
 from .settings import Settings
 
@@ -213,6 +214,9 @@ def export(user: User = Depends(current_user), db: Session = Depends(db_dep)):
         "shoes": [{"name": s.name, "retired": s.retired} for s in db.scalars(select(Shoe).where(Shoe.athlete_id == user.id)).all()],
         "cycles": [{"label": c.label, "start_date": c.start_date.isoformat(), "end_date": c.end_date.isoformat() if c.end_date else None}
                    for c in db.scalars(select(Cycle).where(Cycle.athlete_id == user.id)).all()],
+        "training_phases": [training.phase_json(p) for p in training.load_phases(db, user.id)],
+        "training_days": [{"date": d.date.isoformat(), "run_km": d.run_km, "run_min": d.run_min, "runs": d.runs,
+                           "easy_m": d.easy_m, "easy_beats": d.easy_beats} for d in training.load_days(db, user.id)],
         "coach_links": [{"coach": names.get(l.coach_id), "athlete": names.get(l.athlete_id), "status": l.status,
                          "created_at": iso(l.created_at)} for l in links],
         "feedback": [{"category": f.category, "message": f.message, "expected": f.expected, "page": f.page, "panel": f.panel,

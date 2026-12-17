@@ -13,14 +13,20 @@ const r1 = (v: number) => v.toFixed(1);
 type C = ReturnType<typeof chartColors>;
 
 /** The four key numbers: pace at 2 and 3 mmol/L now, change over 8 weeks and a year. */
-export function KeyNumbers({ s }: { s: Summary }) {
+/** `nowS`: estimated s/km lost since the last measurement (break, less training); adds a "now" figure at 2.0. */
+export function KeyNumbers({ s, nowS }: { s: Summary; nowS?: { median: number; lo: number; hi: number } }) {
   const st = s.status;
+  const ref = st.current["2.0"];
   return (
     <div className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-4">
       {Object.entries(st.current).map(([t, v]) => (
         <Stat key={t} swatch={targetColor(t)} label={`Pace at ${t} mmol/L`} value={pace(v.median)}
           sub={<>{paceAlt(v.median)} · 95% {pace(v.lo95)}–{pace(v.hi95)}</>} />
       ))}
+      {nowS && ref && (
+        <Stat label="Now, est. at 2.0" value={pace(ref.median + nowS.median)}
+          sub={<>since the last measurement · 80% {pace(ref.median + nowS.lo)}–{pace(ref.median + nowS.hi)}</>} />
+      )}
       {st.comparisons.map((c) => (
         <Stat key={c.label} label={`vs. ${c.label}`}
           value={<span className={c.verdict === "faster" ? "text-good" : c.verdict === "slower" ? "text-warn" : ""}>{signedS(c.median)}</span>}

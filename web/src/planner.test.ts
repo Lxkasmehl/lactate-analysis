@@ -68,3 +68,11 @@ describe("plan", () => {
     expect(rows[2].lactate.med).toBeCloseTo(2, 6);
   });
 });
+
+describe("correction since the last measurement", () => {
+  it("shifts every rep by the offset", () => {
+    const without = plan(planner(), null, { ...opts, pacing: "even" });
+    const slower = plan(planner(), null, { ...opts, pacing: "even", offsetS: 5 });
+    slower.forEach((r, i) => expect(r.pace.med).toBeCloseTo(without[i].pace.med + 5, 0));
+  });
+});

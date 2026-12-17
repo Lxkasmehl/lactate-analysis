@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { kmh, mmss, mph, pace, paceAlt, perUnit, unit } from "../format";
 import { ENVIRONMENTS, outdoorEquivalentIncline, plan, type Environment, type Pacing, type PlanOptions, type PlanRow } from "../planner";
 import type { Summary } from "../types";
+import { useAnalysis, useScope } from "../data";
+import { CORRECTION_MIN_S, CorrectionNote } from "./Training";
 import { Check, Explain, Field, Input, Muted, Panel, Select, Stat, TableWrap } from "../components/ui";
 
 const num = (v: string) => {
@@ -10,6 +12,12 @@ const num = (v: string) => {
 };
 
 export function PlannerView({ s }: { s: Summary }) {
+  const { athleteId } = useScope();
+  const correction = useAnalysis(athleteId).data?.correction ?? null;
+  const showCorrection = correction != null && correction.hi_s >= CORRECTION_MIN_S;
+  const [applyCorrection, setApplyCorrection] = useState(true);
+  // Cautious: the slow end of the range (see Training.tsx).
+  const offsetS = showCorrection && applyCorrection ? correction.hi_s : 0;
   const P = s.fitness.planner;
   const HR = s.heart_rate?.planner ?? null;
   const [form, setForm] = useState({ workout: "3x10min/60s", lactate: "2.0", env: "Track" as Environment, incline: "1",
@@ -22,7 +30,7 @@ export function PlannerView({ s }: { s: Summary }) {
     const opts: PlanOptions = {
       workout: form.workout, lactate: num(form.lactate) ?? 2, env: form.env, incline: num(form.incline) ?? 0,
       temperature: num(form.temperature) ?? P.standard.temperature_c, humidity: num(form.humidity),
-      jogRest: form.jogRest, secondSession: form.secondSession, shoe: form.shoe, pacing: form.pacing,
+      jogRest: form.jogRest, secondSession: form.secondSession, shoe: form.shoe, pacing: form.pacing, offsetS,
     };
     if (opts.lactate <= Math.max(...P.baseline) + 0.1 || opts.lactate > 6) return { error: "Pick a target lactate between about 1.2 and 6 mmol/L." };
     try {
@@ -30,10 +38,11 @@ export function PlannerView({ s }: { s: Summary }) {
     } catch (e) {
       return { error: (e as Error).message };
     }
-  }, [form, P, HR]);
+  }, [form, P, HR, offsetS]);
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
+      {showCorrection && <div className="lg:col-span-2"><CorrectionNote c={correction} applied={applyCorrection} onToggle={setApplyCorrection} /></div>}
       <Panel title="Workout" className="lg:sticky lg:top-6">
         <div className="grid grid-cols-2 gap-x-3 gap-y-3">
           <Field label="Workout" className="col-span-2">

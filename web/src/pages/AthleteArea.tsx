@@ -9,7 +9,8 @@ import type { SessionRecord } from "../sessions";
 import type { Summary } from "../types";
 import { Button, Empty, Explain, Muted, PageHeader, Panel, Pill, Skeleton, Spinner, Stat, TableWrap } from "../components/ui";
 import { PlannerView } from "../report/Planner";
-import { Curve, Cycles, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
+import { BreakPrompt, CorrectionNote, TrainingTab } from "../report/Training";
+import { Curve, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
 import { SessionEdit } from "./SessionEdit";
 
 const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
@@ -113,6 +114,7 @@ function FitProgress({ pending, shown }: { pending: Run; shown: Run | null }) {
 function Overview() {
   const { athleteId, base, canEdit } = useScope();
   const { data } = useAnalysis(athleteId);
+  const corr = data?.correction ?? null;
   const updated = data?.run?.finishedAt ? new Date(data.run.finishedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : null;
   return (
     <WithSummary
@@ -124,9 +126,11 @@ function Overview() {
         <div className="grid gap-4 [&>*]:min-w-0">
           <Panel>
             <p className="mb-4 text-[15px] font-medium">{s.headline}</p>
-            <KeyNumbers s={s} />
+            <KeyNumbers s={s} nowS={corr && corr.median_s >= 2 ? { median: corr.median_s, lo: corr.lo_s, hi: corr.hi_s } : undefined} />
             <StandardConditions s={s} />
           </Panel>
+          {corr && corr.median_s >= 2 && <CorrectionNote c={corr} />}
+          {corr && canEdit && <BreakPrompt c={corr} toTraining={link(base, "/insights/training")} />}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [&>*]:min-w-0">
             <Panel title="Fitness trend" aside="pace at 2.0 and 3.0 mmol/L, standard conditions" bodyClass="p-2">
               <TrendChart s={s} height={380} />
@@ -356,13 +360,13 @@ const fmtTime = (s: number) => {
 
 const TABS = [
   ["factors", "Conditions"], ["curve", "Lactate curve"], ["shoes", "Shoes"], ["heart-rate", "Heart rate"],
-  ["cycles", "Cycles"], ["quality", "Data quality"],
+  ["training", "Training"], ["quality", "Data quality"],
 ] as const;
 
 function Insights() {
   const { tab } = useParams();
   const { base } = useScope();
-  const current = TABS.find(([k]) => k === tab) ? tab : "factors";
+  const current = tab === "cycles" ? "training" : TABS.find(([k]) => k === tab) ? tab : "factors"; // "cycles" was the old name
   return (
     <WithSummary title="Insights" sub="What the model learned from your data, and how sure it is.">
       {(s) => (
@@ -379,7 +383,7 @@ function Insights() {
           {current === "curve" && <Curve s={s} />}
           {current === "shoes" && <Panel bodyClass="p-1"><div className="p-3 pt-1"><Shoes s={s} /></div></Panel>}
           {current === "heart-rate" && <HeartRate s={s} />}
-          {current === "cycles" && <Panel bodyClass="p-1"><div className="p-3 pt-1"><Cycles s={s} /></div></Panel>}
+          {current === "training" && <TrainingTab s={s} />}
           {current === "quality" && <DataQuality s={s} />}
         </>
       )}
