@@ -16,10 +16,12 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "argon2-cffi>=23.1",
     "webauthn>=2.5",
+    "fitdecode>=0.10",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "httpx>=0.28"]
+dev = ["pytest>=8.0"]
 
 [project.scripts]
 lactate-admin = "lactate_api.cli:main"

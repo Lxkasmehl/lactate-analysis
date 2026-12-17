@@ -1,13 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check as CheckIcon, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check as CheckIcon, Plus, Trash2, Watch, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useScope } from "../data";
-import { mmss, pace, parseTime, perUnit, unit } from "../format";
+import { formatTime, mmss, pace, parseTime, perUnit, unit } from "../format";
 import { emptyForm, emptyRow, formFromRecord, recordFromForm, REST_TYPES, rowsFromWorkout, SURFACES, WORKOUT_TYPES,
   type FormState, type RepRow, type SessionRecord } from "../sessions";
 import { Button, ErrorText, Field, Input, PageHeader, Panel, Skeleton } from "../components/ui";
+
+interface WatchResult {
+  date: string | null; period: "AM" | "PM" | null; outdoor: boolean;
+  weather: { temperature_c: number; humidity_pct: number } | null;
+  laps: { lap: number; distance_m: number; duration_s: number; heart_rate: number | null }[];
+  match: null | { ok: false; reason: string } | { ok: true; ambiguous: boolean;
+    reps: { number: number; lap: number; distance_m: number | null; duration_s: number; rest_s: number | null; heart_rate: number | null }[] };
+}
 
 const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
 
@@ -61,6 +69,10 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
   const [step, setStep] = useState(id ? 2 : 0);
   const [workoutText, setWorkoutText] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
+  const [watchFile, setWatchFile] = useState<{ data: ArrayBuffer; name: string } | null>(null);
+  const [watchSummary, setWatchSummary] = useState("");
+  const [watchNote, setWatchNote] = useState("");
+  const [watchBusy, setWatchBusy] = useState(false);
   const { data: shoes } = useQuery({
     queryKey: ["shoes", athleteId],
     queryFn: () => api<{ shoes: { name: string; retired: boolean }[] }>(`/api/athletes/${athleteId}/shoes`),
@@ -90,16 +102,64 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
     },
   });
 
-  function fillFromWorkout(text = workoutText) {
+  /** Reps from the workout text; with a watch file, times, rests and heart rate come from its laps. */
+  async function fillFromWorkout(text = workoutText) {
     try {
-      const rows = rowsFromWorkout(text, restType);
+      let rows = rowsFromWorkout(text, restType);
+      if (watchFile) {
+        const r = await readWatch(watchFile.data, text);
+        if (r.match?.ok) {
+          rows = r.match.reps.map((x) => ({ ...emptyRow(x.number, restType), distance: x.distance_m != null ? String(x.distance_m) : "",
+            time: formatTime(x.duration_s), rest: x.rest_s != null ? String(x.rest_s) : "", hr: x.heart_rate != null ? String(x.heart_rate) : "" }));
+          setWatchNote(`Times and heart rate from laps ${r.match.reps.map((x) => x.lap).join(", ")} of ${r.laps.length}.` +
+            (r.match.ambiguous ? " Another set of laps fits almost as well: check the times." : ""));
+        } else if (r.match) {
+          setWatchNote(`${r.match.reason} Laps in the file: ${r.laps.map((l) => `${l.lap}) ${l.distance_m} m ${formatTime(l.duration_s)}`).join(", ")}. Reps were created from the text; enter the times by hand.`);
+        }
+      }
       if (f.reps.some((r) => r.time || r.lactate) && !confirm("Replace the reps you entered?")) return false;
-      set("reps", rows);
+      // Lactate values already typed stay on their rep
+      const kept = Object.fromEntries(f.reps.filter((r) => r.lactate).map((r) => [r.number, r.lactate]));
+      set("reps", rows.map((r) => ({ ...r, lactate: kept[r.number] ?? "" })));
       setProblems([]);
       return true;
     } catch (e) {
       setProblems([(e as Error).message]);
       return false;
+    }
+  }
+
+  async function readWatch(data: ArrayBuffer, workout?: string) {
+    const q = workout?.trim() ? `?workout=${encodeURIComponent(workout.trim())}` : "";
+    return api<WatchResult>(`/api/athletes/${athleteId}/watch-file${q}`, { method: "POST", body: data, headers: { "Content-Type": "application/octet-stream" } });
+  }
+
+  async function onWatchFile(file: File | undefined) {
+    if (!file) return;
+    setWatchBusy(true);
+    setWatchNote("");
+    try {
+      const data = await file.arrayBuffer();
+      const r = await readWatch(data);
+      setWatchFile({ data, name: file.name });
+      const notes = [`${r.laps.length} laps`];
+      const patch: Partial<FormState> = {};
+      if (!id && r.date && r.period) { patch.date = r.date; patch.period = r.period; notes.push(`${r.date} ${r.period}`); }
+      const indoor = ["Treadmill", "Indoor Track"].includes(f.surface);
+      if (r.weather && !indoor && !f.temperature) {
+        patch.temperature = String(Math.round(r.weather.temperature_c));
+        patch.humidity = String(Math.round(r.weather.humidity_pct));
+        notes.push(`${patch.temperature}°C, ${patch.humidity}% humidity (Open-Meteo)`);
+      }
+      setF((s) => ({ ...s, ...patch }));
+      if (!r.outdoor) notes.push("no GPS, so no weather");
+      setWatchSummary(notes.join(" · "));
+    } catch (e) {
+      setWatchFile(null);
+      setWatchSummary("");
+      setWatchNote((e as Error).message);
+    } finally {
+      setWatchBusy(false);
     }
   }
 
@@ -135,6 +195,21 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
       {step === 0 && (
         <Panel>
           <div className="grid gap-5">
+            <label className={cx("flex cursor-pointer items-center gap-3 rounded-lg border border-dashed px-4 py-3 transition hover:bg-hover",
+              watchFile ? "border-accent/60" : "border-line")}>
+              <Watch size={20} className="shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 text-[13px]">
+                {watchBusy ? <span className="text-ink-2">Reading the file…</span> : watchFile ? (
+                  <><span className="font-medium">{watchFile.name}</span><span className="block text-xs text-ink-3">{watchSummary}. The laps fill in times and heart rate in the next step.</span></>
+                ) : (
+                  <><span className="font-medium">Start from your watch file</span> <span className="text-ink-3">(optional)</span>
+                    <span className="block text-xs text-ink-3">The .fit file of the activity (Garmin Connect: ⚙ → Export original; Coros, Polar, Suunto: export as FIT). Fills in date, weather, times and heart rate. The file isn't stored.</span></>
+                )}
+              </span>
+              <span className="text-xs text-accent">{watchFile ? "Change" : "Choose file"}</span>
+              <input type="file" accept=".fit,.FIT" className="sr-only" onChange={(e) => onWatchFile(e.target.files?.[0])} />
+            </label>
+            {watchNote && <p className="-mt-3 text-xs text-warn">{watchNote}</p>}
             <div className="grid grid-cols-2 gap-3 sm:max-w-md">
               <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
               <Field label="Time of day"><Chips label="Time of day" options={["AM", "PM"] as const} value={f.period} onChange={(v) => set("period", v)} /></Field>
@@ -189,6 +264,7 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
           ) : (
             <button type="button" onClick={() => set("reps", [emptyRow(1, restType)])} className="text-[13px] text-accent hover:underline">or enter reps one by one</button>
           )}
+          {watchNote && <p className={cx("mt-3 text-xs", watchNote.startsWith("Times") ? "text-ink-2" : "text-warn")}>{watchNote}</p>}
           <ErrorText>{problems.join(" ")}</ErrorText>
         </Panel>
       )}
@@ -238,8 +314,8 @@ function Editor({ id, initial }: { id: string | null; initial: FormState }) {
       <div className="sticky bottom-16 z-10 mt-5 flex flex-wrap items-center gap-2 border-t border-line bg-page/95 py-3 backdrop-blur lg:bottom-0">
         {step > 0 && <Button variant="ghost" onClick={() => setStep(step - 1)}>Back</Button>}
         {step < 2 ? (
-          <Button disabled={!canNext} onClick={() => {
-            if (step === 1 && workoutText && !f.reps.length && !fillFromWorkout()) return;
+          <Button disabled={!canNext || watchBusy} onClick={async () => {
+            if (step === 1 && workoutText && !f.reps.length && !(await fillFromWorkout())) return;
             setStep(step + 1);
           }}>Next</Button>
         ) : (

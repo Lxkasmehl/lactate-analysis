@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .deps import athlete_for_read, athlete_for_write, current_user, db_dep
 from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingSession, User
 from .schemas import SessionIn
+from . import watch
 from .service import apply_session, enqueue_fit, latest_runs, load_sessions, session_record
 
 router = APIRouter(prefix="/api", tags=["data"])
@@ -25,6 +26,20 @@ def athletes(user: User = Depends(current_user), db: Session = Depends(db_dep)):
                          .order_by(User.display_name)).all()
     return {"athletes": [{"id": a.id, "displayName": a.display_name or a.email, "self": a.id == user.id}
                          for a in [user, *coached]]}
+
+
+# ---------- watch files ----------
+
+@router.post("/athletes/{athlete_id}/watch-file")
+async def read_watch_file(request: Request, workout: str | None = None, athlete: User = Depends(athlete_for_write)):
+    """Reads a FIT file sent as the raw body and returns what the session form can fill in. Nothing is stored."""
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="No file received.")
+    try:
+        return watch.analyze(data, workout)
+    except watch.WatchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------- sessions ----------
