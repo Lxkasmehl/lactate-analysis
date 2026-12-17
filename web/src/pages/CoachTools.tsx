@@ -2,12 +2,13 @@ import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, type Analysis } from "../api";
+import { api, type Analysis, type Correction } from "../api";
 import { Plot } from "../components/Plot";
 import { Button, Card, Check, ErrorText, Explain, Field, Input, Muted, Note, Panel, Pill, Section, Select, TableWrap } from "../components/ui";
-import { mmss, pace, perUnit, signedS, unit } from "../format";
+import { kmh, mmss, pace, perUnit, signedS, unit } from "../format";
 import { makeGroups, type GroupResult } from "../groups";
-import { ENVIRONMENTS, type Environment, type PlanOptions } from "../planner";
+import { ENVIRONMENTS, plan, type Environment, type Pacing, type PlanOptions, type PlanRow } from "../planner";
+import { CORRECTION_MIN_S } from "../report/Training";
 import { rgba } from "../theme";
 import type { Summary } from "../types";
 
@@ -26,8 +27,13 @@ export function useAnalyses(ids: string[]) {
     queries: ids.map((id) => ({ queryKey: ["analysis", id], queryFn: () => api<Analysis>(`/api/athletes/${id}/analysis`), staleTime: 60_000 })),
   });
   const summaries: Record<string, Summary> = {};
-  ids.forEach((id, i) => { const s = results[i].data?.summary; if (s) summaries[id] = s; });
-  return { summaries, loading: results.some((r) => r.isLoading) };
+  const corrections: Record<string, Correction> = {};
+  ids.forEach((id, i) => {
+    const d = results[i].data;
+    if (d?.summary) summaries[id] = d.summary;
+    if (d?.correction) corrections[id] = d.correction;
+  });
+  return { summaries, corrections, loading: results.some((r) => r.isLoading) };
 }
 
 // ---------- athletes table ----------
@@ -230,36 +236,55 @@ export function Compare({ athletes }: { athletes: CoachAthlete[] }) {
   );
 }
 
-// ---------- groups ----------
+// ---------- session planner for the group ----------
 
 const num = (v: string) => { const n = parseFloat(v.replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const EXAMPLES = ["3x10min/60s", "5x1000m/60s", "4x1600m/60s + 4x400m/30s", "2x3km/90s"];
+type Split = "own" | "auto" | string;
 
-export function Groups({ athletes }: { athletes: CoachAthlete[] }) {
+/** One session for the whole group: everyone's own plan, or groups that can run together at a shared pace. */
+export function SessionPlan({ athletes }: { athletes: CoachAthlete[] }) {
   const analyzed = athletes.filter((a) => a.current);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(analyzed.map((a) => a.id)));
-  const [form, setForm] = useState({ workout: "5x1000m/60s", lactate: "2.5", env: "Track" as Environment, temperature: "12",
-    tolerance: "0.3", count: "auto" });
+  const [form, setForm] = useState({ workout: "5x1000m/60s", lactate: "2.5", env: "Track" as Environment, incline: "1", temperature: "12",
+    humidity: "", jogRest: false, afternoon: false, secondSession: false, pacing: "even" as Pacing, tolerance: "0.3", split: "auto" as Split });
+  const [applyBreaks, setApplyBreaks] = useState(true);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const ids = analyzed.filter((a) => chosen.has(a.id)).map((a) => a.id);
-  const { summaries, loading } = useAnalyses(ids);
+  const { summaries, corrections, loading } = useAnalyses(ids);
   const names = Object.fromEntries(athletes.map((a) => [a.id, a.name]));
+  const treadmill = form.env === "Treadmill";
+  const indoor = treadmill || form.env === "Indoor track";
+  // Same rule as the planner: the cautious end of the estimated loss around a break.
+  const offsets: Record<string, number> = {};
+  for (const id of ids) { const c = corrections[id]; if (applyBreaks && c && c.hi_s >= CORRECTION_MIN_S) offsets[id] = c.hi_s; }
+  const withBreak = ids.filter((id) => { const c = corrections[id]; return c && c.hi_s >= CORRECTION_MIN_S; });
 
-  const result = useMemo((): GroupResult | { error: string } | null => {
+  const result = useMemo((): { own: OwnPlan[] } | { groups: GroupResult } | { error: string } | null => {
     const ready = ids.filter((id) => summaries[id]);
     if (!ready.length) return null;
     const lactate = num(form.lactate) ?? 2;
     if (lactate < 1.3 || lactate > 6) return { error: "Pick a target lactate between about 1.3 and 6 mmol/L." };
-    const opts: PlanOptions = { workout: form.workout, lactate, env: form.env, incline: 0, temperature: num(form.temperature) ?? 15,
-      humidity: null, jogRest: false, secondSession: false, shoe: "", pacing: "even" };
+    const opts: PlanOptions = { workout: form.workout, lactate, env: form.env, incline: num(form.incline) ?? 0,
+      temperature: num(form.temperature) ?? 15, humidity: num(form.humidity), jogRest: form.jogRest, secondSession: form.secondSession,
+      afternoon: form.afternoon, shoe: "", pacing: "even" };
     try {
-      return makeGroups(ready.map((id) => ({ id, name: names[id], planner: summaries[id].fitness.planner })), opts,
-        num(form.tolerance) ?? 0.3, form.count === "auto" ? undefined : parseInt(form.count, 10));
+      if (form.split === "own") {
+        return { own: ready.map((id) => {
+          const s = summaries[id];
+          return { id, name: names[id], offset: offsets[id] ?? 0,
+            rows: plan(s.fitness.planner, s.heart_rate?.planner ?? null, { ...opts, pacing: form.pacing, offsetS: offsets[id] ?? 0 }) };
+        }).sort((a, b) => avg(a.rows.map((r) => r.planned)) - avg(b.rows.map((r) => r.planned))) };
+      }
+      return { groups: makeGroups(ready.map((id) => ({ id, name: names[id], planner: summaries[id].fitness.planner, offsetS: offsets[id] ?? 0 })), opts,
+        num(form.tolerance) ?? 0.3, form.split === "auto" ? undefined : parseInt(form.split, 10)) };
     } catch (e) {
       return { error: (e as Error).message };
     }
-  }, [ids.join(","), summaries, form]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ids.join(","), summaries, form, JSON.stringify(offsets)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!analyzed.length) return <Note>Groups can be made once athletes have an analysis.</Note>;
+  if (!analyzed.length) return <Note>The session planner works once athletes have an analysis.</Note>;
+  const chip = (on: boolean) => cx("flex-1 rounded-md border py-1.5 text-[13px]", on ? "border-accent bg-active font-medium text-ink" : "border-line text-ink-2 hover:bg-hover");
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
       <Panel title="Session" className="lg:sticky lg:top-6">
@@ -267,32 +292,77 @@ export function Groups({ athletes }: { athletes: CoachAthlete[] }) {
           <Field label="Workout" className="col-span-2">
             <Input value={form.workout} onChange={(e) => set("workout", e.target.value)} spellCheck={false} autoComplete="off" className="font-mono text-[13px]" />
           </Field>
+          <div className="col-span-2 -mt-1 flex flex-wrap gap-1">
+            {EXAMPLES.map((w) => (
+              <button key={w} type="button" onClick={() => set("workout", w)}
+                className={cx("rounded border px-1.5 py-0.5 font-mono text-[11px]", form.workout === w ? "border-accent text-accent" : "border-line text-ink-3 hover:text-ink")}>{w}</button>
+            ))}
+          </div>
           <Field label="Target lactate (mmol/L)" className="col-span-2">
             <div className="flex gap-1">
               {["2.0", "2.5", "3.0", "3.5"].map((v) => (
-                <button key={v} type="button" onClick={() => set("lactate", v)}
-                  className={cx("min-w-10 flex-1 rounded-md border py-1.5 text-[13px] tabular-nums", form.lactate === v ? "border-accent bg-active font-medium" : "border-line text-ink-2 hover:bg-hover")}>{v}</button>
+                <button key={v} type="button" onClick={() => set("lactate", v)} className={cx(chip(form.lactate === v), "min-w-10 tabular-nums")}>{v}</button>
               ))}
               <Input type="number" step="0.1" value={form.lactate} onChange={(e) => set("lactate", e.target.value)} className="!w-16 shrink-0" aria-label="Other target lactate" />
             </div>
           </Field>
-          <Field label="Where">
+          <Field label="Where" className={treadmill || indoor ? undefined : "col-span-2"}>
             <Select value={form.env} onChange={(e) => set("env", e.target.value as Environment)}>{ENVIRONMENTS.map((e) => <option key={e}>{e}</option>)}</Select>
           </Field>
-          <Field label="Temperature (°C)">
-            <Input type="number" value={form.temperature} onChange={(e) => set("temperature", e.target.value)} />
+          {treadmill && (
+            <Field label="Incline (%)">
+              <Input type="number" step="0.5" min="0" max="10" value={form.incline} onChange={(e) => set("incline", e.target.value)} />
+            </Field>
+          )}
+          {!indoor && (
+            <>
+              <Field label="Temperature (°C)">
+                <Input type="number" step="1" value={form.temperature} onChange={(e) => set("temperature", e.target.value)} />
+              </Field>
+              <Field label="Humidity (%)">
+                <Input type="number" step="5" min="0" max="100" placeholder="optional" value={form.humidity} onChange={(e) => set("humidity", e.target.value)} />
+              </Field>
+            </>
+          )}
+          <Check className="col-span-2 self-start pb-0" label="Jogging rest" checked={form.jogRest} onChange={(e) => set("jogRest", e.target.checked)} />
+          <Field label="Time of day" className="col-span-2">
+            <div className="flex gap-1">
+              {([[false, "Morning"], [true, "Afternoon / evening"]] as const).map(([v, l]) => (
+                <button key={l} type="button" onClick={() => setForm((f) => ({ ...f, afternoon: v, secondSession: v ? f.secondSession : false }))}
+                  className={chip((form.afternoon || form.secondSession) === v)}>{l}</button>
+              ))}
+            </div>
           </Field>
-          <Field label="Allowed off target">
-            <Select value={form.tolerance} onChange={(e) => set("tolerance", e.target.value)}>
-              {["0.2", "0.3", "0.5", "0.8"].map((t) => <option key={t} value={t}>± {t} mmol/L</option>)}
+          <Check className="col-span-2 self-start pb-0" label="Second session today (hard session this morning)" checked={form.secondSession}
+            onChange={(e) => setForm((f) => ({ ...f, secondSession: e.target.checked, afternoon: e.target.checked || f.afternoon }))} />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-line pt-3">
+          <Field label="Run" className="col-span-2">
+            <Select value={form.split} onChange={(e) => set("split", e.target.value)}>
+              <option value="own">Everyone at their own pace</option>
+              <option value="auto">In groups: as few as fit</option>
+              {[1, 2, 3, 4, 5].map((k) => <option key={k} value={String(k)}>In exactly {k} group{k > 1 ? "s" : ""}</option>)}
             </Select>
           </Field>
-          <Field label="Groups">
-            <Select value={form.count} onChange={(e) => set("count", e.target.value)}>
-              <option value="auto">As few as fit</option>
-              {[1, 2, 3, 4, 5].map((k) => <option key={k} value={String(k)}>Exactly {k}</option>)}
-            </Select>
-          </Field>
+          {form.split === "own" ? (
+            <Field label="Pacing" className="col-span-2">
+              <div className="flex gap-1">
+                {([["build", "Build up"], ["even", "Even lactate"]] as const).map(([v, l]) => (
+                  <button key={v} type="button" onClick={() => set("pacing", v)} className={chip(form.pacing === v)}>{l}</button>
+                ))}
+              </div>
+            </Field>
+          ) : (
+            <Field label="Allowed off target" className="col-span-2">
+              <Select value={form.tolerance} onChange={(e) => set("tolerance", e.target.value)}>
+                {["0.2", "0.3", "0.5", "0.8"].map((t) => <option key={t} value={t}>± {t} mmol/L</option>)}
+              </Select>
+            </Field>
+          )}
+          {withBreak.length > 0 && (
+            <Check className="col-span-2 self-start pb-0" checked={applyBreaks} onChange={(e) => setApplyBreaks(e.target.checked)}
+              label={`Allow for recent breaks (${withBreak.map((id) => names[id]).join(", ")})`} />
+          )}
         </div>
         <div className="mt-4 border-t border-line pt-3">
           <div className="mb-1.5 flex items-center justify-between text-xs text-ink-2">
@@ -312,22 +382,76 @@ export function Groups({ athletes }: { athletes: CoachAthlete[] }) {
       <div className="min-w-0">
         {!result ? <Panel><p className="text-sm text-ink-3">{loading ? "Loading the athletes' models…" : "Pick who's running."}</p></Panel>
           : "error" in result ? <Panel><p className="text-sm text-warn">{result.error}</p></Panel>
-          : <GroupCards r={result} />}
-        <Explain className="mt-4" title="How the groups are made">
+          : "own" in result ? <OwnPlans plans={result.own} treadmill={treadmill} incline={num(form.incline) ?? 0} />
+          : <GroupCards r={result.groups} treadmill={treadmill} offsets={offsets} />}
+        <Explain className="mt-4" title="How the session planner works">
           <p>
-            For each athlete the planner works out the pace at which they would reach the target lactate in this session, from their own
-            data. Athletes are then split along that pace: a group runs one shared pace, set so that the member furthest from the target
-            is as close as possible. "As few as fit" makes the fewest groups in which nobody is expected more than the allowed amount off
-            target; with "Exactly", the split keeps the worst deviation smallest.
+            Describe the session once; for every athlete the planner works out, from their own data, the pace at which they would
+            reach the target lactate under these conditions, the same way as each athlete's own Planner (shoes aside: everyone's typical shoe).
           </p>
-          <p>Lactate is shown as the highest value over the reps, with the model's 80% range: a wide range means few or scattered sessions.</p>
+          <p>
+            <strong>Everyone at their own pace</strong> gives each athlete their plan per rep. <strong>In groups</strong> splits the athletes
+            along their own pace into groups that run one shared pace, set so that the member furthest from the target is as close as possible.
+            "As few as fit" makes the fewest groups in which nobody is expected more than the allowed amount off target; with "exactly", the
+            split keeps the worst deviation smallest. In groups every rep aims at the target (no build-up), and lactate is the highest
+            value over the reps.
+          </p>
+          <p>Ranges are the model's 80% range: a wide range means few or scattered sessions. Recent breaks count as in the Planner: the cautious end of the estimated loss.</p>
         </Explain>
       </div>
     </div>
   );
 }
 
-function GroupCards({ r }: { r: GroupResult }) {
+interface OwnPlan { id: string; name: string; offset: number; rows: PlanRow[] }
+const avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+
+function OwnPlans({ plans, treadmill, incline }: { plans: OwnPlan[]; treadmill: boolean; incline: number }) {
+  const reps = plans[0]?.rows.length ?? 0;
+  const varies = plans.some((p) => Math.max(...p.rows.map((r) => r.planned)) - Math.min(...p.rows.map((r) => r.planned)) >= 1);
+  return (
+    <Panel title="Everyone at their own pace" aside={treadmill ? `treadmill at ${incline}%` : undefined} bodyClass="p-0">
+      <TableWrap>
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Athlete</th><th className="num">Pace{varies && reps > 1 && !treadmill ? " · per rep" : ""}</th>
+              {treadmill && <th className="num">km/h{varies && reps > 1 ? " · per rep" : ""}</th>}
+              <th className="num">Lactate, last rep</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plans.map((p) => {
+              const a = avg(p.rows.map((r) => r.planned));
+              const last = p.rows[p.rows.length - 1].lactate;
+              return (
+                <tr key={p.id}>
+                  <td>
+                    <Link to={`/athletes/${p.id}/planner`} className="hover:text-accent">{p.name}</Link>
+                    {p.offset > 0 && <span className="ml-1.5"><Pill>break +{Math.round(perUnit(p.offset))} s</Pill></span>}
+                  </td>
+                  <td className="num">
+                    <span className="font-medium">{pace(a)}</span>
+                    {varies && reps > 1 && !treadmill && <><br /><Muted>{p.rows.map((r) => mmss(perUnit(r.planned))).join(" · ")}</Muted></>}
+                  </td>
+                  {treadmill && (
+                    <td className="num">
+                      <span className="font-medium">{kmh(a)}</span>
+                      {varies && reps > 1 && <><br /><Muted>{p.rows.map((r) => kmh(r.planned)).join(" · ")}</Muted></>}
+                    </td>
+                  )}
+                  <td className="num">{last.med.toFixed(1)}<br /><Muted>{last.lo.toFixed(1)}–{last.hi.toFixed(1)}</Muted></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableWrap>
+    </Panel>
+  );
+}
+
+function GroupCards({ r, treadmill, offsets }: { r: GroupResult; treadmill: boolean; offsets: Record<string, number> }) {
   const reps = r.reps.length;
   return (
     <div className="grid gap-3">
@@ -338,9 +462,9 @@ function GroupCards({ r }: { r: GroupResult }) {
             <div className="flex flex-wrap items-end gap-x-8 gap-y-1 px-4 pt-3 pb-2">
               <div>
                 <div className="text-xs text-ink-3">Shared pace{reps > 1 && !even ? " (average)" : ""}</div>
-                <div className="text-xl font-semibold tabular-nums">{pace(g.avgPace)}</div>
+                <div className="text-xl font-semibold tabular-nums">{pace(g.avgPace)}{treadmill && <span className="ml-2 text-sm font-normal text-ink-2">{kmh(g.avgPace)} km/h</span>}</div>
               </div>
-              {reps > 1 && !even && <div className="text-xs text-ink-3 tabular-nums">per rep: {g.paces.map((p) => mmss(perUnit(p))).join(" · ")}</div>}
+              {reps > 1 && !even && <div className="text-xs text-ink-3 tabular-nums">per rep: {g.paces.map((p) => treadmill ? kmh(p) : mmss(perUnit(p))).join(" · ")}</div>}
               <div className={cx("text-xs", g.worst > r.tolerance ? "text-warn" : "text-ink-3")}>
                 furthest off target: ± {g.worst.toFixed(1)} mmol/L{g.worst > r.tolerance ? ` (more than ± ${r.tolerance})` : ""}
               </div>
@@ -353,7 +477,10 @@ function GroupCards({ r }: { r: GroupResult }) {
                     const off = m.peak.med - r.target;
                     return (
                       <tr key={m.id}>
-                        <td><Link to={`/athletes/${m.id}/planner`} className="hover:text-accent">{m.name}</Link></td>
+                        <td>
+                          <Link to={`/athletes/${m.id}/planner`} className="hover:text-accent">{m.name}</Link>
+                          {offsets[m.id] > 0 && <span className="ml-1.5"><Pill>break +{Math.round(perUnit(offsets[m.id]))} s</Pill></span>}
+                        </td>
                         <td className="num">{pace(m.ownPace)}</td>
                         <td className="num">
                           <span className={cx("font-medium", Math.abs(off) > r.tolerance && "text-warn")}>{m.peak.med.toFixed(1)}</span>

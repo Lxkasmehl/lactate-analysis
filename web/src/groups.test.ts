@@ -34,6 +34,14 @@ describe("makeGroups", () => {
     expect(ab.avgPace).toBeLessThan(207);
   });
 
+  it("a break correction slows that athlete's own pace and moves them to the slower group", () => {
+    const alone = makeGroups([athlete("a", 205)], opts, 0.3).groups[0];
+    const slowed = makeGroups([{ ...athlete("a", 205), offsetS: 8 }], opts, 0.3).groups[0];
+    expect(slowed.avgPace - alone.avgPace).toBeCloseTo(8, 0);
+    const r = makeGroups([...team.slice(0, 4), { ...athlete("x", 205), offsetS: 25 }], opts, 0.3);
+    expect(r.groups.find((g) => g.members.some((m) => m.id === "x"))!.members.map((m) => m.id).sort()).toEqual(["c", "d", "x"]);
+  });
+
   it("a looser tolerance gives fewer groups", () => {
     expect(makeGroups(team, opts, 3).groups.length).toBeLessThan(3);
   });

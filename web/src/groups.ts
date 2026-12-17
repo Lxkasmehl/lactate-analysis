@@ -5,7 +5,7 @@ import { quantile } from "./format";
 import { lactateAt, planDraws, type PlanDraws, type PlanOptions, type Range } from "./planner";
 import type { Planner } from "./types";
 
-export interface GroupInput { id: string; name: string; planner: Planner }
+export interface GroupInput { id: string; name: string; planner: Planner; /** s/km slower than the trend (break correction), as in the planner. */ offsetS?: number }
 export interface MemberResult {
   id: string; name: string;
   /** The athlete's own average pace for the target (s/km). */
@@ -23,7 +23,7 @@ interface Prepared {
 }
 
 function prepare(a: GroupInput, opts: PlanOptions): Prepared {
-  const d = planDraws(a.planner, null, opts);
+  const d = planDraws(a.planner, null, { ...opts, offsetS: a.offsetS ?? 0 });
   const n = d.curve.length;
   const step = Math.max(1, Math.floor(n / MAX_DRAWS));
   const pick = Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step).filter((i) => i < n);

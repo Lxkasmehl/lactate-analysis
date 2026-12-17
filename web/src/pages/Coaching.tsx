@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
-import { AddAthlete, AthleteTable, Compare, Groups, ManagedActions, type CoachAthlete } from "./CoachTools";
+import { Navigate, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { AddAthlete, AthleteTable, Compare, ManagedActions, SessionPlan, type CoachAthlete } from "./CoachTools";
 import { api } from "../api";
 import { Button, Card, ErrorText, Field, Input, Muted, Note, PageHeader, Section, Spinner } from "../components/ui";
 
@@ -24,7 +24,7 @@ export function Coaching() {
   const { data, isLoading } = useQuery({ queryKey: ["overview"], queryFn: () => api<{ athletes: CoachAthlete[] }>("/api/coaching/overview") });
   const invalidate = useInvalidate();
   const athletes = data?.athletes ?? [];
-  const tabs = [["", "Athletes"], ["compare", "Compare"], ["groups", "Groups"]] as const;
+  const tabs = [["", "Athletes"], ["compare", "Compare"], ["plan", "Plan a session"]] as const;
   return (
     <>
       <PageHeader title="Athletes" sub="Your athletes side by side. Athletes with an account share read only; you enter the data of those without one." />
@@ -39,7 +39,8 @@ export function Coaching() {
       {isLoading ? <Spinner /> : (
         <Routes>
           <Route path="compare" element={<Compare athletes={athletes} />} />
-          <Route path="groups" element={<Groups athletes={athletes} />} />
+          <Route path="plan" element={<SessionPlan athletes={athletes} />} />
+          <Route path="groups" element={<Navigate to="/coaching/plan" replace />} />
           <Route path="*" element={
             <>
               {athletes.length === 0 ? (
