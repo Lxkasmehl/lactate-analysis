@@ -131,5 +131,44 @@ def latest_runs(db: Session, athlete_id: str) -> tuple[ModelRun | None, ModelRun
     return done, pending
 
 
+DEFAULT_FIT_SECONDS = 480  # a full fit on the server (2 vCPU, one fit at a time), December 2026
+
+
+def _aware(value: dt.datetime) -> dt.datetime:
+    return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
+
+
+def typical_fit_seconds(db: Session, athlete_id: str) -> float:
+    """Median duration of the athlete's last real fits (more data takes longer), else of anyone's, else a default.
+    Runs under 20 s reused an earlier result and say nothing about the time."""
+    def durations(*where) -> list[float]:
+        runs = db.scalars(select(ModelRun).where(ModelRun.status == "done", ModelRun.started_at.is_not(None),
+                                                 ModelRun.finished_at.is_not(None), *where)
+                          .order_by(ModelRun.finished_at.desc()).limit(20))
+        out = [(_aware(r.finished_at) - _aware(r.started_at)).total_seconds() for r in runs]
+        return [d for d in out if d >= 20]
+    for found in (durations(ModelRun.athlete_id == athlete_id)[:5], durations()):
+        if found:
+            return sorted(found)[len(found) // 2]
+    return DEFAULT_FIT_SECONDS
+
+
+def fit_eta(db: Session, run: ModelRun) -> dict:
+    """How long a queued or running fit will take: its own expected duration, how many fits run before it (the
+    worker does one at a time, oldest first) and roughly how long those take."""
+    now = utcnow()
+    expected = typical_fit_seconds(db, run.athlete_id)
+    wait, ahead = 0.0, 0
+    if run.status == "queued":
+        before = db.scalars(select(ModelRun).where(ModelRun.status.in_(("queued", "running")), ModelRun.id != run.id,
+                                                   ModelRun.created_at <= run.created_at))
+        for other in before:
+            ahead += 1
+            other_expected = typical_fit_seconds(db, other.athlete_id)
+            elapsed = (now - _aware(other.started_at)).total_seconds() if other.started_at else 0.0
+            wait += max(other_expected - elapsed, 30.0)
+    return {"expectedSeconds": round(expected), "waitSeconds": round(wait), "ahead": ahead}
+
+
 def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)

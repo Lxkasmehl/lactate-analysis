@@ -30,6 +30,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 
 export interface User { id: string; email: string; displayName: string; units: "km" | "mi"; healthDataConsent: boolean; isAdmin: boolean }
 export interface Athlete { id: string; displayName: string; self: boolean }
-export interface Run { id: string; status: string; createdAt: string; startedAt: string | null; finishedAt: string | null; error: string | null }
+export interface Run {
+  id: string; status: string; createdAt: string; startedAt: string | null; finishedAt: string | null; error: string | null;
+  /** Only on a queued or running fit: expected duration, and how long the fits before it take. */
+  eta?: { expectedSeconds: number; waitSeconds: number; ahead: number };
+}
 export interface Analysis { summary: Summary | null; run: Run | null; pending: Run | null; failed: Run | null }
 export interface Passkey { id: string; name: string; created: string; lastUsed: string | null }

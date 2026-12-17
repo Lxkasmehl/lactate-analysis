@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, type Run } from "../api";
 import { analysisById, analysisId, byDateDesc, testedPace, useAnalysis, useScope, useSessions } from "../data";
@@ -11,6 +11,8 @@ import { Button, Empty, Explain, Muted, PageHeader, Panel, Pill, Skeleton, Spinn
 import { PlannerView } from "../report/Planner";
 import { Curve, Cycles, DataQuality, Factors, HeartRate, KeyNumbers, SessionCompare, Shoes, StandardConditions, TargetPaces, TrendChart, TrendExplain, segmentText } from "../report/Sections";
 import { SessionEdit } from "./SessionEdit";
+
+const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
 
 /** Every page about one athlete's data. Mounted at "/" for the user and at "/athletes/:id" for a coached athlete. */
 export function AthleteArea() {
@@ -47,9 +49,10 @@ function WithSummary({ title, sub, actions, children }: { title: string; sub?: R
   return (
     <>
       <PageHeader title={title} sub={sub} actions={<>{data && <RunStatus pending={data.pending} failed={data.failed} />}{actions}</>} />
+      {data?.pending && <FitProgress pending={data.pending} shown={data.run} />}
       {isLoading ? <LoadingBlocks /> : error ? <p className="text-warn">{(error as Error).message}</p> : !s ? (
         <Empty>
-          <p className="mb-3">No analysis yet. It appears a few minutes after the first sessions with lactate values are saved.</p>
+          <p className="mb-3">{data!.pending ? "The first analysis is being made; see the progress above." : "No analysis yet. It appears a few minutes after the first sessions with lactate values are saved."}</p>
           {canEdit && !data!.pending && <Button variant="ghost" onClick={() => refresh.mutate()}>Run the analysis now</Button>}
         </Empty>
       ) : children(s)}
@@ -67,15 +70,42 @@ function LoadingBlocks() {
 }
 
 function RunStatus({ pending, failed }: { pending: Run | null; failed: Run | null }) {
-  if (pending) {
-    return (
-      <span className="flex items-center gap-2 rounded-full border border-line bg-card px-2.5 py-1 text-xs text-ink-2">
-        <Spinner /> {pending.status === "running" ? "Updating the analysis…" : "Update queued"}
-      </span>
-    );
-  }
+  if (pending) return null; // FitProgress below the header says more
   if (failed) return <span className="text-xs text-warn" title={failed.error ?? ""}>Last update failed</span>;
   return null;
+}
+
+const minutes = (s: number) => (s < 60 ? "less than a minute" : `about ${Math.round(s / 60)} min`);
+
+/** A fit takes minutes (one at a time on a small server): say so, with a rough time left, so nobody wonders why
+ * a new session doesn't show yet. Counts down every second; the analysis query looks for the result every 10 s. */
+function FitProgress({ pending, shown }: { pending: Run; shown: Run | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const eta = pending.eta ?? { expectedSeconds: 480, waitSeconds: 0, ahead: 0 };
+  const running = pending.status === "running" && pending.startedAt;
+  const elapsed = running ? Math.max(0, (now - new Date(pending.startedAt!).getTime()) / 1000) : 0;
+  const left = running ? eta.expectedSeconds - elapsed : eta.waitSeconds + eta.expectedSeconds;
+  const progress = running ? Math.min(elapsed / eta.expectedSeconds, 0.97) : 0;
+  const status = !running
+    ? eta.ahead > 0 ? `Waiting for ${eta.ahead} other ${eta.ahead === 1 ? "analysis" : "analyses"} first, then ${minutes(eta.expectedSeconds)}.` : "Starting…"
+    : left > 20 ? `${minutes(left)} left.` : left > -60 ? "Almost done…" : "Taking longer than usual, almost done…";
+  const since = shown?.finishedAt ? new Date(shown.finishedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  return (
+    <div role="status" className="mb-4 rounded-lg border border-line bg-card px-4 py-3">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+        <Spinner /><span className="font-medium">Updating the analysis with the latest sessions.</span>
+        <span className="text-ink-2 tabular-nums">{status}</span>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--grid)]" aria-hidden>
+        <div className={cx("h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear", !running && "w-1/12 animate-pulse")}
+          style={running ? { width: `${Math.max(progress * 100, 3)}%` } : undefined} />
+      </div>
+      <p className="mt-1.5 text-xs text-ink-3">
+        {since ? `Until then the numbers are from ${since}. ` : ""}The page updates by itself; you can leave it and come back.
+      </p>
+    </div>
+  );
 }
 
 // ---------- Overview ----------
@@ -167,6 +197,7 @@ function SessionList() {
         sub={data && `${sessions.length} sessions · click one for details and comparisons`}
         actions={canEdit && <Link to="/sessions/new" className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:brightness-110"><Plus size={15} /> Log session</Link>}
       />
+      {analysis?.pending && <FitProgress pending={analysis.pending} shown={analysis.run} />}
       {isLoading && <Skeleton className="h-96" />}
       {error && <p className="text-warn">{(error as Error).message}</p>}
       {data && (sessions.length === 0 ? (
@@ -261,6 +292,7 @@ function SessionDetail() {
         sub={[rec.surface, rec.temperature_c != null && `${rec.temperature_c}°C`, rec.humidity_pct != null && `${rec.humidity_pct}% humidity`, rec.shoe, rec.source && `via ${rec.source}`].filter(Boolean).join(" · ")}
         actions={canEdit && <Link to={link(base, `/sessions/${rec.id}/edit`)} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-3 py-1.5 text-[13px] font-medium hover:bg-hover"><Pencil size={14} /> Edit</Link>}
       />
+      {analysis?.pending && <FitProgress pending={analysis.pending} shown={analysis.run} />}
       <div className="grid min-w-0 gap-4">
         <Panel>
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
@@ -269,7 +301,7 @@ function SessionDetail() {
             <Stat label="Normalized @ 2.0" value={a ? pace(a.normalized_pace["2.0"]) : "–"} sub="standard conditions" />
             <Stat label="Day form" value={a ? <span className={a.form_s_per_km > 3 ? "text-good" : a.form_s_per_km < -3 ? "text-warn" : ""}>{signedS(a.form_s_per_km)}</span> : "–"} sub="vs. your trend that week" />
           </div>
-          {!a && <p className="mt-3 text-xs text-ink-3">{s ? "Not in the analysis yet: it updates a few minutes after saving." : "No analysis yet."}</p>}
+          {!a && <p className="mt-3 text-xs text-ink-3">{analysis?.pending ? "Not in the analysis yet: see the progress above." : s ? "Not in the analysis yet." : "No analysis yet."}</p>}
         </Panel>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] [&>*]:min-w-0">
           <RepTable rec={rec} />

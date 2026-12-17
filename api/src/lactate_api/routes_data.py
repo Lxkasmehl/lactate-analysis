@@ -13,7 +13,7 @@ from .deps import athlete_for_read, athlete_for_write, current_user, db_dep
 from .models import CoachLink, Cycle, ModelRun, Shoe, TrainingSession, User
 from .schemas import SessionIn
 from . import watch
-from .service import apply_session, enqueue_fit, latest_runs, load_sessions, session_json
+from .service import _aware, apply_session, enqueue_fit, fit_eta, latest_runs, load_sessions, session_json
 
 router = APIRouter(prefix="/api", tags=["data"])
 
@@ -140,9 +140,10 @@ def delete_cycle(cycle_id: str, athlete: User = Depends(athlete_for_write), db: 
 def _run_json(run: ModelRun | None) -> dict | None:
     if run is None:
         return None
-    return {"id": run.id, "status": run.status, "createdAt": run.created_at.isoformat(),
-            "startedAt": run.started_at.isoformat() if run.started_at else None,
-            "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
+    # Always with the UTC offset (SQLite drops it), or browsers read the time as local.
+    iso = lambda t: _aware(t).isoformat() if t else None  # noqa: E731
+    return {"id": run.id, "status": run.status, "createdAt": iso(run.created_at),
+            "startedAt": iso(run.started_at), "finishedAt": iso(run.finished_at),
             "error": run.error or None}
 
 
@@ -153,7 +154,10 @@ def analysis(athlete: User = Depends(athlete_for_read), db: Session = Depends(db
                        .order_by(ModelRun.finished_at.desc()).limit(1))
     if failed is not None and done is not None and failed.finished_at <= done.finished_at:
         failed = None
-    return {"summary": done.summary if done else None, "run": _run_json(done), "pending": _run_json(pending),
+    pending_json = _run_json(pending)
+    if pending_json is not None:
+        pending_json["eta"] = fit_eta(db, pending)
+    return {"summary": done.summary if done else None, "run": _run_json(done), "pending": pending_json,
             "failed": _run_json(failed)}
 
 
