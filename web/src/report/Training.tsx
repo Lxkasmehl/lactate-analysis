@@ -46,8 +46,8 @@ export function correctionReason(c: Correction): string {
 /** "Since your last measurement on 18 Nov: about 2 s/km slower (80%: 1 to 4), because of a break 6 Dec to 13 Dec." */
 export function CorrectionNote({ c, applied, onToggle }: { c: Correction; applied?: boolean; onToggle?: (v: boolean) => void }) {
   const reason = correctionReason(c);
-  const { canEdit, name } = useScope();
-  const whose = canEdit ? "your" : name ? `${name}'s` : "the athlete's";
+  const { canEdit, name, managed } = useScope();
+  const whose = canEdit && !managed ? "your" : name ? `${name}'s` : "the athlete's";
   return (
     <div role="note" className="rounded-lg border border-[var(--series-2)]/40 bg-card px-4 py-3 text-[13px]">
       <p>
@@ -103,7 +103,8 @@ function weeklyChart(weeks: Week[], phases: Phase[], c: C, key: "km" | "efficien
 }
 
 export function TrainingTab({ s }: { s: Summary }) {
-  const { athleteId, canEdit, name } = useScope();
+  const { athleteId, canEdit, name, managed } = useScope();
+  const self = canEdit && !managed; // the athlete looking at their own data
   const { data, isLoading } = useTraining(athleteId);
   const phases = data?.phases ?? [];
   const weeks = data?.weeks ?? [];
@@ -112,17 +113,19 @@ export function TrainingTab({ s }: { s: Summary }) {
   const who = name ?? "This athlete";
   return (
     <div className="grid gap-4 [&>*]:min-w-0">
-      {!canEdit && !isLoading && (
+      {!self && !isLoading && (
         <div role="note" className="flex gap-2 rounded-lg border border-line bg-card px-4 py-3 text-[13px] text-ink-2">
           <Watch size={15} className="mt-0.5 shrink-0 text-ink-3" />
-          {watch
+          {managed
+            ? <span><span className="font-medium text-ink">{who} has no account and no watch connection:</span> only breaks you enter below count. Without them, the paces after a break are likely too fast.</span>
+            : watch
             ? <span><span className="font-medium text-ink">{who}'s watch is connected:</span> breaks and weeks without workouts are found automatically, so the planner adjusts after a break without anything entered. Athletes without a watch connection enter breaks by hand, so theirs may be missing.</span>
             : <span><span className="font-medium text-ink">No watch connection for {who}:</span> only breaks the athlete entered count. If you know about a break that isn't listed, the paces after it are likely too fast; ask them to enter it.</span>}
         </div>
       )}
       {recent.length > 0 && (
         <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-          <Panel title="Running per week" aside={<span className="inline-flex items-center gap-1"><Watch size={13} /> from {canEdit ? "your" : "the"} watch · shaded: breaks, easy only</span>} bodyClass="p-2">
+          <Panel title="Running per week" aside={<span className="inline-flex items-center gap-1"><Watch size={13} /> from {self ? "your" : "the"} watch · shaded: breaks, easy only</span>} bodyClass="p-2">
             <Plot label="Kilometers per week" height={260} build={(c) => weeklyChart(recent, phases, c, "km")} />
           </Panel>
           <Panel title="Easy-run efficiency" aside="meters per heartbeat, runs of 5 km or more" bodyClass="p-2">
@@ -313,7 +316,8 @@ function SeasonsPanel({ canEdit }: { canEdit: boolean }) {
 /** For athletes without watch data, on the Overview: after three weeks without a measurement, ask how training went
  * (a few taps instead of a form); while an entered break or easy-only stretch is open, ask whether it's still going. */
 export function TrainingCheck({ c }: { c: Correction }) {
-  const { athleteId, canEdit } = useScope();
+  const { athleteId, canEdit, managed, name } = useScope();
+  const your = managed ? `${name ?? "the athlete"}'s` : "your";
   const { data } = useTraining(athleteId);
   const qc = useQueryClient();
   const [step, setStep] = useState<"ask" | "break" | "easy">("ask");
@@ -362,7 +366,7 @@ export function TrainingCheck({ c }: { c: Correction }) {
         if (isBreak && f.after === "easy") calls.push({ url: base, method: "POST", json: { kind: "easy", start_date: back, end_date: null, note: "" } });
         save.mutate(calls);
       }}>
-        <p className="font-medium">{isBreak ? `Still on your break (since ${day(open.start_date)})?` : `Still only easy running (since ${day(open.start_date)})?`}</p>
+        <p className="font-medium">{isBreak ? `Still on ${your} break (since ${day(open.start_date)})?` : `Still only easy running (since ${day(open.start_date)})?`}</p>
         <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2">
           <Button type="button" variant="ghost" onClick={() => snooze(key, 7)}>{isBreak ? "Yes, still off" : "Yes, still easy"}</Button>
           <span className="text-ink-3">or</span>
@@ -400,7 +404,7 @@ export function TrainingCheck({ c }: { c: Correction }) {
 
   return (
     <div className={card}>
-      <p className="font-medium">How was your training since your last measurement on {day(c.last_measurement)}?</p>
+      <p className="font-medium">How was {your} training since {managed ? "the" : "your"} last measurement on {day(c.last_measurement)}?</p>
       <p className="text-xs text-ink-3">A break or weeks without workouts cost fitness the lactate data can't see yet; the planner then suggests slower paces.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" className={chip(false)} onClick={asUsual}>As usual, with workouts</button>
