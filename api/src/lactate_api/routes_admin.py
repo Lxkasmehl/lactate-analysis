@@ -978,7 +978,7 @@ def system(days: int = Query(30, ge=1, le=3650), _: User = Depends(admin_user), 
         "lastHeartbeat": _iso(db.scalar(select(func.max(ModelRun.heartbeat_at)))),
         "watchSync": (d.isoformat() if (d := db.scalar(select(func.max(TrainingDay.date)))) else None),
         "feedbackUnsent": db.scalar(select(func.count()).select_from(Feedback).where(Feedback.sent_at.is_(None))) or 0,
-        "geoDatabase": geo._reader() is not None,
+        "geoDatabase": geo.available(),
     }
 
 

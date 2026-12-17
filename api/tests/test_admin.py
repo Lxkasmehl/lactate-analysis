@@ -305,3 +305,21 @@ def test_managed_athletes_in_network_and_report(client_for, make_user, db, setti
     assert internal.get("/internal/admin-report").status_code == 404
     r = internal.get("/internal/admin-report", headers={"Authorization": f"Bearer {token}"}).json()
     assert r["accounts"] == 1 and r["newAccounts"] == [{"name": "coach", "confirmed": True}]
+
+
+def test_geo_reads_both_record_layouts(monkeypatch):
+    from lactate_api import geo
+
+    class Fake:
+        def __init__(self, rec):
+            self.rec = rec
+
+        def get(self, ip):
+            return self.rec
+
+    flat = {"city": "Nuremberg", "country_code": "DE", "latitude": 49.4543, "longitude": 11.0746}
+    nested = {"city": {"names": {"en": "Vienna"}}, "country": {"iso_code": "AT"}, "location": {"latitude": 48.2082, "longitude": 16.3738}}
+    monkeypatch.setattr(geo, "_reader", lambda version=4: Fake(flat if version == 4 else nested))
+    assert geo.lookup("2.31.61.2") == {"country": "DE", "city": "Nuremberg", "lat": 49.45, "lon": 11.07}
+    assert geo.lookup("2a01:4f8::1") == {"country": "AT", "city": "Vienna", "lat": 48.21, "lon": 16.37}
+    assert geo.lookup("10.0.0.1") == {}
