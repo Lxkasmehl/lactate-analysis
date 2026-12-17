@@ -40,6 +40,20 @@ def _fail_stale(db: Session) -> None:
     db.commit()
 
 
+def requeue_interrupted(db: Session) -> int:
+    """At start (there is one worker): fits still marked running were stopped by a restart or deploy. Mark them
+    superseded, not failed (nothing went wrong with the data), and queue the athlete again."""
+    from .service import enqueue_fit
+    runs = db.scalars(select(ModelRun).where(ModelRun.status == "running")).all()
+    for run in runs:
+        run.status, run.finished_at, run.error = "superseded", _now(), "Stopped by a restart; the fit runs again."
+    db.flush()
+    for athlete_id in {r.athlete_id for r in runs}:
+        enqueue_fit(db, athlete_id)
+    db.commit()
+    return len(runs)
+
+
 def _claim(db: Session) -> ModelRun | None:
     query = select(ModelRun).where(ModelRun.status == "queued").order_by(ModelRun.created_at).limit(1)
     if db.bind.dialect.name == "postgresql":
@@ -97,6 +111,8 @@ def process(url: str, run: ModelRun) -> None:
             run.summary = previous.summary
             log.info("run %s: input unchanged, reused %s", run.id, previous.id)
         else:
+            # Don't hold the run's row (input_hash) for the whole fit: the heartbeat and other writers would wait.
+            db.commit()
             started = time.monotonic()
             run.summary = analyze(records, cycles)
             log.info("run %s: fitted in %.0f s", run.id, time.monotonic() - started)
@@ -157,6 +173,13 @@ def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopping.set())
     log.info("worker started")
+    try:
+        with get_sessionmaker(url)() as db:
+            n = requeue_interrupted(db)
+        if n:
+            log.info("%d fits were stopped by a restart; queued again", n)
+    except Exception:  # noqa: BLE001
+        log.exception("requeueing interrupted fits failed")
     try:
         from .service import enqueue_outdated
         with get_sessionmaker(url)() as db:

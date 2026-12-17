@@ -79,3 +79,18 @@ def test_new_model_version_requeues(make_user, db):
     queued = db.query(ModelRun).filter_by(status="queued").all()
     assert [r.athlete_id for r in queued] == [old.id]
     assert enqueue_outdated(db) == 1 and db.query(ModelRun).filter_by(status="queued").count() == 1  # no duplicate
+
+
+def test_restart_requeues_interrupted_fits(make_user, db, client_for):
+    import datetime as dt
+    from lactate_api.models import ModelRun
+    from lactate_api.worker import requeue_interrupted
+    user = make_user("a@example.com")
+    now = dt.datetime.now(dt.timezone.utc)
+    db.add(ModelRun(athlete_id=user.id, status="running", started_at=now, heartbeat_at=now))
+    db.commit()
+    assert requeue_interrupted(db) == 1
+    statuses = sorted(r.status for r in db.query(ModelRun).filter_by(athlete_id=user.id))
+    assert statuses == ["queued", "superseded"]
+    body = client_for(user).get(f"/api/athletes/{user.id}/analysis").json()
+    assert body["failed"] is None and body["pending"]["status"] == "queued"  # nothing shown as an error
