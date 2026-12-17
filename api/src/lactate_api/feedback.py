@@ -189,7 +189,7 @@ def _send(settings: Settings, db: Session, item: Feedback) -> None:
             _graphql(settings, """
               mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
                 updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field,
-                  value: {singleSelectOptionId: $option}}) { projectItem { id } }
+                  value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
               }""", {"project": project["id"], "item": item_id, "field": field["id"], "option": option["id"]})
         except Exception:  # noqa: BLE001 - the item is there; only the label is missing
             log.exception("setting the feedback category failed")
