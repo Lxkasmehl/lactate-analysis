@@ -138,10 +138,10 @@ def update_cycle(cycle_id: str, body: CycleIn, athlete: User = Depends(athlete_f
     return {"cycle": _cycle_json(cycle)}
 
 
-# ---------- breaks and reduced training ----------
+# ---------- breaks and easy-only stretches ----------
 
 class PhaseIn(BaseModel):
-    kind: str = Field(pattern="^(break|reduced)$")
+    kind: str = Field(pattern="^(break|easy)$")
     start_date: dt.date
     end_date: dt.date | None = None
     note: str = Field(default="", max_length=300)
@@ -165,7 +165,7 @@ def _check_phase(body: PhaseIn) -> None:
 
 @router.get("/athletes/{athlete_id}/training")
 def training_overview(athlete: User = Depends(athlete_for_read), db: Session = Depends(db_dep)):
-    """Breaks and reduced training, and running per week where watch data exist."""
+    """Breaks and easy-only stretches, and running per week where watch data exist."""
     return {"phases": [training.phase_json(p) for p in training.load_phases(db, athlete.id)],
             "weeks": training.weeks_json(db, athlete.id)}
 

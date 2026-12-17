@@ -1,4 +1,4 @@
-"""training phases (breaks, reduced training) and training days from the watch
+"""training phases (breaks, easy running only) and training days from the watch
 
 Revision ID: 0006
 Revises: 0005
@@ -38,6 +38,8 @@ def upgrade() -> None:
     sa.Column('runs', sa.Integer(), nullable=False),
     sa.Column('easy_m', sa.Float(), nullable=False),
     sa.Column('easy_beats', sa.Float(), nullable=False),
+    sa.Column('workouts', sa.Integer(), server_default='0', nullable=False),
+    sa.Column('rated', sa.Integer(), server_default='0', nullable=False),
     sa.ForeignKeyConstraint(['athlete_id'], ['users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('athlete_id', 'date')

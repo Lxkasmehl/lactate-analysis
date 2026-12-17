@@ -133,13 +133,13 @@ class CoachLink(TimestampMixin, Base):
 # ---------- training data ----------
 
 class TrainingPhase(TimestampMixin, Base):
-    """A break or a stretch of reduced training. Entered by the athlete (manual) or found in watch data (garmin);
+    """A break or a stretch of easy running only (no workouts). Entered by the athlete (manual) or found in watch data (garmin);
     the athlete's own entries win where they overlap."""
     __tablename__ = "training_phases"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     athlete_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(20))  # break, reduced
+    kind: Mapped[str] = mapped_column(String(20))  # break, easy
     start_date: Mapped[dt.date] = mapped_column(Date)
     end_date: Mapped[dt.date | None] = mapped_column(Date)  # None = still going
     note: Mapped[str] = mapped_column(String(300), default="")
@@ -160,6 +160,8 @@ class TrainingDay(Base):
     runs: Mapped[int] = mapped_column(Integer, default=0)
     easy_m: Mapped[float] = mapped_column(Float, default=0.0)
     easy_beats: Mapped[float] = mapped_column(Float, default=0.0)
+    workouts: Mapped[int] = mapped_column(Integer, default=0)  # runs the watch rated as a workout
+    rated: Mapped[int] = mapped_column(Integer, default=0)     # runs the watch rated at all
 
 
 class Shoe(TimestampMixin, Base):

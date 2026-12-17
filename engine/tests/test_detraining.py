@@ -5,67 +5,80 @@ import pytest
 from lactate_analysis import detraining as d
 
 SINCE = dt.date(2026, 11, 18)
+day = lambda n: SINCE + dt.timedelta(days=n)  # noqa: E731
 
 
-def usual(days_before=60, days_after=0, minutes=60.0, skip=()):
-    """Running minutes per day: `minutes` every day except Sundays and `skip`."""
-    out = {}
-    for i in range(-days_before, days_after + 1):
-        day = SINCE + dt.timedelta(days=i)
-        if day.weekday() != 6 and day not in skip:
-            out[day] = minutes
-    return out
+def corr(n, phases, workouts=frozenset()):
+    return d.correction(SINCE, day(n), phases, set(workouts))
 
 
 def test_normal_training_needs_no_correction():
-    c = d.correction(SINCE, SINCE + dt.timedelta(days=28), usual(days_after=28), [])
-    assert c.median == pytest.approx(0.0, abs=0.002)
+    assert corr(28, []).median == 0.0
+    assert d.correction(SINCE, SINCE, [d.Phase("break", day(1), day(5))]).median == 0.0  # measured today
 
 
 def test_break_costs_more_the_longer_it_lasts():
-    def after_break(days):
-        off = {SINCE + dt.timedelta(days=i) for i in range(1, days + 1)}
-        return d.correction(SINCE, SINCE + dt.timedelta(days=days), usual(days_after=days, skip=off), []).median
-    week, three_weeks = after_break(7), after_break(21)
-    assert 0.0 < week < 0.02          # a week off: small, also because the 7-day mean ramps down
-    assert 0.025 < three_weeks < 0.06  # about 3 to 5 %
-    assert three_weeks > 2 * week
+    week = corr(7, [d.Phase("break", day(1), day(7))]).median
+    two = corr(14, [d.Phase("break", day(1), day(14))])
+    assert 0.01 < week < 0.025
+    assert two.median == pytest.approx(0.03, abs=0.004)  # the prior: about 3 % after two weeks
+    assert two.lo < two.median < two.hi and two.median > 1.5 * week
 
 
-def test_way_back_after_a_break():
-    off = {SINCE + dt.timedelta(days=i) for i in range(1, 15)}
-    minutes = usual(days_after=70, skip=off)
-    at = lambda n: d.correction(SINCE, SINCE + dt.timedelta(days=n), minutes, []).median  # noqa: E731
-    assert at(14) > at(28) > at(42) and at(56) < 0.005
+def test_workouts_bring_it_back_easy_running_only_partly():
+    brk = d.Phase("break", day(1), day(14))
+    back_to_workouts = corr(42, [brk]).median
+    easy_only = corr(42, [brk, d.Phase("easy", day(15), None)]).median
+    assert back_to_workouts < 0.003            # four weeks of normal training: about gone
+    assert 0.012 < easy_only < 0.03            # four weeks of easy running: still clearly there
+    # after ten weeks of easy running it settles at a small lasting deficit
+    long_easy = corr(84, [brk, d.Phase("easy", day(15), None)]).median
+    assert 0.008 < long_easy < easy_only
+    # then a few weeks with workouts
+    after = d.correction(SINCE, day(98), [brk, d.Phase("easy", day(15), day(84))]).median
+    assert after < 0.004
 
 
-def test_reduced_training_costs_less_than_a_break():
-    later = SINCE + dt.timedelta(days=21)
-    reduced = d.correction(SINCE, later, None, [d.Phase("reduced", SINCE, later)])
-    stopped = d.correction(SINCE, later, None, [d.Phase("break", SINCE, later)])
-    assert 0 < reduced.median < stopped.median / 2
-    assert stopped.lo < stopped.median < stopped.hi
+def test_easy_only_without_a_break_costs_a_little():
+    c = corr(42, [d.Phase("easy", day(1), None)])
+    assert 0.003 < c.median < 0.012
 
 
-def test_manual_phase_wins_over_the_watch():
-    # The watch says normal training; the athlete says it was a break (e.g. running while injured didn't count)
-    later = SINCE + dt.timedelta(days=14)
-    c = d.correction(SINCE, later, usual(days_after=14), [d.Phase("break", SINCE + dt.timedelta(days=1), later)])
-    assert c.median > 0.02
-    assert d.correction(SINCE, SINCE, usual(), []).median == 0.0  # measured today: nothing to correct
+def test_manual_phase_wins_and_workouts_end_easy_only():
+    watch = d.Phase("easy", day(1), day(20), "garmin")
+    mine = d.Phase("break", day(1), day(10))
+    assert d.day_states(SINCE, day(12), [watch, mine])[:10] == ["break"] * 10
+    assert d.day_states(SINCE, day(3), [watch], {day(2)}) == ["easy", "train", "easy"]
+    assert d.day_states(SINCE, day(2), [mine], {day(2)}) == ["break", "break"]  # the athlete said break
+
+
+def test_anchor_before_the_break():
+    meas = [day(-30), day(0), day(40)]
+    brk = d.Phase("break", day(10), day(20))
+    assert d.anchor(meas, [brk], day(45)) == day(0)      # measured after the break: still from before it
+    assert d.anchor(meas, [], day(45)) == day(40)
+    assert d.anchor(meas, [d.Phase("break", day(-400), day(-390))], day(45)) == day(40)  # long ago
+    assert d.anchor([], [brk], day(45)) is None
+    # an older episode doesn't pull the start back; break plus easy running right after it is one episode
+    meas2 = [day(-100), day(-50), day(0)]
+    old, new = d.Phase("break", day(-90), day(-80)), d.Phase("break", day(10), day(15))
+    assert d.anchor(meas2, [old, new], day(20)) == day(0)
+    assert d.anchor(meas2, [d.Phase("break", day(-60), day(-45)), d.Phase("easy", day(-44), day(5))], day(20)) == day(-100)
 
 
 def test_detect_phases_from_watch_data():
-    today = SINCE + dt.timedelta(days=40)
-    off = {SINCE + dt.timedelta(days=i) for i in range(10, 17)}             # a week off
-    minutes = usual(days_after=40, skip=off)
-    for i in range(17, 24):                                                    # then a week at a third
-        minutes[SINCE + dt.timedelta(days=i)] = 20.0
-    km = {day: m / 5 for day, m in minutes.items()}
-    phases = d.detect_phases(km, minutes, today)
-    kinds = [(p.kind, p.start, p.end) for p in phases]
-    assert ("break", SINCE + dt.timedelta(days=10), SINCE + dt.timedelta(days=16)) in kinds
-    assert any(k == "reduced" for k, _, _ in kinds)
+    today = day(60)
+    minutes = {day(i): 60.0 for i in range(-60, 61) if not 10 <= i <= 16}   # a week off
+    km = {k: v / 5 for k, v in minutes.items()}
+    rated = set(minutes)
+    workouts = {day(i) for i in range(-60, 61) if day(i).weekday() in (1, 4) and not 10 <= i <= 40}
+    phases = d.detect_phases(km, minutes, today, workouts, rated)
+    kinds = [(p.kind, p.start) for p in phases]
+    assert ("break", day(10)) in kinds
+    easy = next(p for p in phases if p.kind == "easy")
+    assert easy.start == day(17) and easy.end < min(w for w in workouts if w > day(40))
+    # without ratings (older watch data) nothing is assumed about workouts
+    assert [p.kind for p in d.detect_phases(km, minutes, today, workouts, set())] == ["break"]
 
 
 def test_easy_run_efficiency():

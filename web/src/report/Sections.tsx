@@ -13,7 +13,7 @@ const r1 = (v: number) => v.toFixed(1);
 type C = ReturnType<typeof chartColors>;
 
 /** The four key numbers: pace at 2 and 3 mmol/L now, change over 8 weeks and a year. */
-/** `nowS`: estimated s/km lost since the last measurement (break, less training); adds a "now" figure at 2.0. */
+/** `nowS`: estimated s/km lost around a break; adds a "now" figure at 2.0. */
 export function KeyNumbers({ s, nowS }: { s: Summary; nowS?: { median: number; lo: number; hi: number } }) {
   const st = s.status;
   const ref = st.current["2.0"];
@@ -25,7 +25,7 @@ export function KeyNumbers({ s, nowS }: { s: Summary; nowS?: { median: number; l
       ))}
       {nowS && ref && (
         <Stat label="Now, est. at 2.0" value={pace(ref.median + nowS.median)}
-          sub={<>since the last measurement · 80% {pace(ref.median + nowS.lo)}–{pace(ref.median + nowS.hi)}</>} />
+          sub={<>after the break · 80% {pace(ref.median + nowS.lo)}–{pace(ref.median + nowS.hi)}</>} />
       )}
       {st.comparisons.map((c) => (
         <Stat key={c.label} label={`vs. ${c.label}`}

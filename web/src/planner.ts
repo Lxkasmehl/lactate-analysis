@@ -42,7 +42,7 @@ export interface PlanOptions {
   humidity: number | null; jogRest: boolean; secondSession: boolean; shoe: string;
   /** "even": every rep aims at the target. "build": the first rep starts safely below it, the last one reaches it. */
   pacing?: Pacing;
-  /** s/km slower than the trend: estimated fitness lost since the last measurement (a break, less training). */
+  /** s/km slower than the trend: estimated fitness lost around a break (not yet back through workouts). */
   offsetS?: number;
 }
 export type Pacing = "even" | "build";

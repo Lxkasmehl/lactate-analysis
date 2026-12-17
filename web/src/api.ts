@@ -35,10 +35,11 @@ export interface Run {
   /** Only on a queued or running fit: expected duration, and how long the fits before it take. */
   eta?: { expectedSeconds: number; waitSeconds: number; ahead: number };
 }
-export interface PhaseRef { kind: "break" | "reduced"; start_date: string; end_date: string | null; source: string; note: string }
-/** Fitness lost since the last measurement, at the reference lactate (s/km, positive = slower). */
+export interface PhaseRef { kind: "break" | "easy"; start_date: string; end_date: string | null; source: string; note: string }
+/** Fitness lost around a break, at the reference lactate (s/km, positive = slower). `since`: the last measurement
+ * before the break (or the last one); `days`: since the last measurement. */
 export interface Correction {
-  since: string; until: string; days: number; basis: "watch" | "phases";
+  since: string; last_measurement: string; until: string; days: number; basis: "watch" | "phases";
   median_s: number; lo_s: number; hi_s: number; reference_pace_s: number; daily_s: number[]; phases: PhaseRef[];
 }
 export interface Analysis { summary: Summary | null; run: Run | null; pending: Run | null; failed: Run | null; correction?: Correction | null }

@@ -216,7 +216,8 @@ def export(user: User = Depends(current_user), db: Session = Depends(db_dep)):
                    for c in db.scalars(select(Cycle).where(Cycle.athlete_id == user.id)).all()],
         "training_phases": [training.phase_json(p) for p in training.load_phases(db, user.id)],
         "training_days": [{"date": d.date.isoformat(), "run_km": d.run_km, "run_min": d.run_min, "runs": d.runs,
-                           "easy_m": d.easy_m, "easy_beats": d.easy_beats} for d in training.load_days(db, user.id)],
+                           "easy_m": d.easy_m, "easy_beats": d.easy_beats, "workouts": d.workouts, "rated": d.rated}
+                          for d in training.load_days(db, user.id)],
         "coach_links": [{"coach": names.get(l.coach_id), "athlete": names.get(l.athlete_id), "status": l.status,
                          "created_at": iso(l.created_at)} for l in links],
         "feedback": [{"category": f.category, "message": f.message, "expected": f.expected, "page": f.page, "panel": f.panel,

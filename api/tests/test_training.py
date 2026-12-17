@@ -31,9 +31,10 @@ def test_phases_crud_and_correction(make_user, client_for, db, monkeypatch):
                                "note": "flu"}).json()["phase"]
     corr = c.get(f"/api/athletes/{user.id}/analysis").json()["correction"]
     assert 3 < corr["median_s"] < corr["hi_s"] and corr["phases"][0]["note"] == "flu"  # counts at once, no new fit
-    r = c.put(f"{base}/{phase['id']}", json={"kind": "reduced", "start_date": "2026-12-07", "end_date": "2026-12-20"})
-    assert r.json()["phase"]["kind"] == "reduced"
+    r = c.put(f"{base}/{phase['id']}", json={"kind": "easy", "start_date": "2026-12-07", "end_date": "2026-12-20"})
+    assert r.json()["phase"]["kind"] == "easy"
     assert 0 < c.get(f"/api/athletes/{user.id}/analysis").json()["correction"]["median_s"] < corr["median_s"]
+    assert c.post(base, json={"kind": "reduced", "start_date": "2026-12-01"}).status_code == 422
     assert c.get(f"/api/athletes/{user.id}/training").json()["phases"][0]["id"] == phase["id"]
     assert c.delete(f"{base}/{phase['id']}").status_code == 200
     assert c.get(f"/api/athletes/{user.id}/training").json()["phases"] == []
@@ -61,9 +62,9 @@ def test_cycle_update(make_user, client_for):
     assert c.put(f"/api/athletes/{user.id}/cycles/{cid}", json={"label": "x", "start_date": "2026-05-01", "end_date": "2026-01-01"}).status_code == 400
 
 
-def _activity(day, km, minutes, hr=150, kind="running"):
+def _activity(day, km, minutes, hr=150, kind="running", effect="AEROBIC_BASE"):
     return {"type": kind, "start_local": f"{day.isoformat()}T07:00:00", "distance_m": km * 1000,
-            "moving_s": minutes * 60, "duration_s": minutes * 60 + 30, "average_hr": hr}
+            "moving_s": minutes * 60, "duration_s": minutes * 60 + 30, "average_hr": hr, "training_effect": effect}
 
 
 def test_sync_from_watch_and_weeks(make_user, client_for, db, monkeypatch):
@@ -81,7 +82,9 @@ def test_sync_from_watch_and_weeks(make_user, client_for, db, monkeypatch):
         while day <= end:
             off = dt.date(2026, 12, 7) <= day <= dt.date(2026, 12, 13) or day.weekday() == 6
             if not off:
-                out.append(_activity(day, 10, 50))
+                # workouts on Tuesdays and Fridays, none after the break (easy running only since)
+                hard = day.weekday() in (1, 4) and day < dt.date(2026, 12, 7)
+                out.append(_activity(day, 10, 50, effect="LACTATE_THRESHOLD" if hard else "AEROBIC_BASE"))
                 out.append({"type": "cycling", "start_local": f"{day.isoformat()}T18:00:00", "distance_m": 30000, "moving_s": 3600})
             day += dt.timedelta(days=1)
         return out
@@ -94,6 +97,7 @@ def test_sync_from_watch_and_weeks(make_user, client_for, db, monkeypatch):
     found = db.scalars(select(TrainingPhase).where(TrainingPhase.source == "garmin")).all()
     # the Sunday before is a rest day too, so the break starts there
     assert any(p.kind == "break" and (p.start_date, p.end_date) == (dt.date(2026, 12, 6), dt.date(2026, 12, 13)) for p in found)
+    assert any(p.kind == "easy" and p.start_date == dt.date(2026, 12, 14) and p.end_date is None for p in found)
     # later syncs only fetch the last two weeks
     training.sync(db, user.id, fetch, pause=lambda: None)
     assert calls[-1] == (today - dt.timedelta(days=14), today)
@@ -101,13 +105,13 @@ def test_sync_from_watch_and_weeks(make_user, client_for, db, monkeypatch):
     c = client_for(user)
     weeks = c.get(f"/api/athletes/{user.id}/training").json()["weeks"]
     week = next(w for w in weeks if w["week_start"] == "2026-11-30")
-    assert week["km"] == 60 and week["runs"] == 6 and week["efficiency"] == round(10000 / (150 * 50), 2)
+    assert week["km"] == 60 and week["runs"] == 6 and week["workouts"] == 2 and week["efficiency"] == round(10000 / (150 * 50), 2)
     # watch-found phases can't be edited, only overridden by an own entry
     pid = db.scalars(select(TrainingPhase.id).where(TrainingPhase.source == "garmin")).first()  # renewed on each sync
     assert c.delete(f"/api/athletes/{user.id}/phases/{pid}").status_code == 400
     _done_run(db, user.id)
     corr = c.get(f"/api/athletes/{user.id}/analysis").json()["correction"]
-    assert corr["basis"] == "watch" and corr["median_s"] > 0
+    assert corr["basis"] == "watch" and corr["median_s"] > 0 and corr["since"] == "2026-11-18"
     # an own entry replaces the overlapping one from the watch
     c.post(f"/api/athletes/{user.id}/phases", json={"kind": "break", "start_date": "2026-12-07", "end_date": "2026-12-13", "note": "flu"})
     phases = c.get(f"/api/athletes/{user.id}/analysis").json()["correction"]["phases"]
@@ -120,6 +124,8 @@ def test_stale_watch_data_is_not_a_break(make_user, client_for, db, monkeypatch)
     client_for(user).post(f"/api/athletes/{user.id}/sessions", json=session_body(date="2026-11-18"))
     for i in range(80):  # running every day, but the data stop on 30 Nov (connection broken)
         db.add(TrainingDay(athlete_id=user.id, date=dt.date(2026, 9, 11) + dt.timedelta(days=i), run_km=10, run_min=50, runs=1))
+    db.commit()
+    training.refresh_detected_phases(db, user.id)
     db.commit()
     _done_run(db, user.id)
     corr = client_for(user).get(f"/api/athletes/{user.id}/analysis").json()["correction"]
